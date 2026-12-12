@@ -21,3 +21,26 @@ fontsource-noto-sans-sc-*.tgz
 recount-rollback-*.json
 test-full.log
 .wpscomate/
+
+# 过程产物（会话工作区与部署包，不入库）
+.scratch/
+.tmp-deploy.tgz
+思政动效方案预览.html
+
+# 工作笔记与日志（留在本地，不入库、不随部署上传）
+.bash-output/
+信源扩展调研报告-*.md
+文案审查清单-*.md
+bjcipt精选新闻清单-*.md
+单篇文章展示页-demo.html
+docs/ux-preview/
+
+# 防御性规则：密钥、证书、覆盖率与日志一律不入库
+*.pem
+*.key
+*.p12
+*.pfx
+id_rsa
+secrets*
+coverage/
+*.log
