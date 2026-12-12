@@ -1,110 +1,96 @@
 {
   "groups": [
     {
+      "key": "situation",
+      "name": "形势与热点",
+      "blurb": "重要讲话、党的建设与网络生态，关注影响思政工作的大方向与大环境"
+    },
+    {
       "key": "sizheng",
       "name": "思政主线",
-      "blurb": "思政课与三全育人建设、辅导员队伍发展，追踪立德树人核心任务的部署与做法"
+      "blurb": "思政课、三全育人与一站式社区，追踪立德树人核心任务的部署与做法"
     },
     {
       "key": "growth",
       "name": "学生成长",
-      "blurb": "心理帮扶、资助育人与就业指导，聚焦大学生成长支持的关键领域"
+      "blurb": "就业生涯与成长支持，聚焦学生发展关键环节"
     },
     {
-      "key": "practice",
-      "name": "高校实践",
-      "blurb": "一站式社区、平安校园与育人案例，浏览高校思政工作的具体做法与经验"
-    },
-    {
-      "key": "hotspot",
-      "name": "形势与热点",
-      "blurb": "党的建设、从严治党与教育数字化趋势，关注影响思政工作的大环境与大方向"
+      "key": "reform",
+      "name": "教育改革",
+      "blurb": "规划改革、育人案例与教育数字化，浏览教育改革进展与可迁移经验"
     }
   ],
   "topics": [
+    {
+      "slug": "key-speech",
+      "name": "重要讲话精神",
+      "group": "situation",
+      "tags": ["重要讲话精神"],
+      "definition": "习近平总书记重要讲话、重要文章、重要指示、回信贺信，以及中央领导同志关于教育的重要讲话与学习贯彻安排。以讲话原文、权威发布和学习贯彻为核心；没有讲话内容的一般会议、活动通知不算。"
+    },
+    {
+      "slug": "party-building",
+      "name": "党建与从严治党",
+      "group": "situation",
+      "tags": ["党建与从严治党"],
+      "definition": "党的建设与全面从严治党部署：学校党建、党员教育、基层党组织建设、风清气正育人生态。含领导同志关于党建的撰文与采访。"
+    },
+    {
+      "slug": "network-ecology",
+      "name": "网络生态与网络文明",
+      "group": "situation",
+      "tags": ["网络生态与网络文明"],
+      "definition": "网络生态治理、网络文明建设、互联网阵地管理、网络空间思想引领。含关于网络强国、网络综合治理、营造清朗网络空间的讲话、文件与做法。"
+    },
     {
       "slug": "sizheng-course",
       "name": "思政课建设",
       "group": "sizheng",
       "tags": ["思政课建设"],
-      "definition": "思政课改革创新与课程思政建设：大思政课、教学方式改革、教材工作、思政课教师队伍建设。"
+      "definition": "思政课改革创新与课程思政：大思政课、教学方式改革、教材工作、思政课教师队伍建设、思政课示范展示。"
     },
     {
       "slug": "sanquan-education",
       "name": "三全育人",
       "group": "sizheng",
       "tags": ["三全育人"],
-      "definition": "全员全过程全方位育人体系：育人机制建设、各领域育人协同、育人质量提升的做法与经验。"
+      "definition": "全员全过程全方位育人体系：育人机制建设、各领域育人协同、辅导员队伍建设与育人质量提升的做法。"
     },
     {
-      "slug": "fudaoyuan",
-      "name": "辅导员",
+      "slug": "one-stop-community",
+      "name": "一站式学生社区",
       "group": "sizheng",
-      "tags": ["辅导员"],
-      "definition": "辅导员队伍建设与职业发展：能力提升、工作方法、职业成长、辅导员工作室与育人实践。"
-    },
-    {
-      "slug": "education-planning",
-      "name": "教育规划",
-      "group": "sizheng",
-      "tags": ["教育规划"],
-      "definition": "教育发展的顶层设计与战略部署：十五五规划、教育强国建设、全国教育大会、教育改革总体方案与阶段性目标。"
-    },
-    {
-      "slug": "support-education",
-      "name": "帮扶育人",
-      "group": "growth",
-      "tags": ["帮扶育人"],
-      "definition": "心理育人与资助育人：心理健康教育、危机干预、奖助学金、资助政策与困难帮扶的工作与实践。"
+      "tags": ["一站式学生社区"],
+      "definition": "一站式学生社区综合管理模式：社区育人、队伍进驻、服务下沉、数智社区、党建引领社区治理的做法。"
     },
     {
       "slug": "career-employment",
       "name": "就业与生涯",
       "group": "growth",
       "tags": ["就业与生涯"],
-      "definition": "就业创业指导与生涯规划：就业育人、职业生涯教育、创新创业指导、就业市场动态与政策。"
+      "definition": "就业创业与生涯指导：就业政策、就业育人、职业生涯教育、求职安全，以及心理健康、资助帮扶等学生成长支持。"
     },
     {
-      "slug": "one-stop-community",
-      "name": "一站式学生社区",
-      "group": "practice",
-      "tags": ["一站式学生社区"],
-      "definition": "一站式学生社区综合管理模式建设：社区育人、队伍进驻、服务下沉、党建引领社区治理的做法。"
-    },
-    {
-      "slug": "safety-stability",
-      "name": "安全稳定",
-      "group": "practice",
-      "tags": ["安全稳定"],
-      "definition": "校园安全稳定与平安校园建设：安全教育、危机管理、网络安全、防范化解风险的部署与做法。"
-    },
-    {
-      "slug": "five-education",
-      "name": "五育并举",
-      "group": "practice",
-      "tags": ["五育并举"],
-      "definition": "德智体美劳全面发展：德育、智育、体育、美育、劳育各领域的政策、做法与育人经验。"
+      "slug": "education-planning",
+      "name": "教育规划与改革",
+      "group": "reform",
+      "tags": ["教育规划与改革"],
+      "definition": "教育发展顶层设计与改革：十五五规划、教育强国建设、基础教育、职业教育、高等教育、产教融合、分类评价等改革方案与进展。"
     },
     {
       "slug": "case-practice",
-      "name": "育人案例",
-      "group": "practice",
-      "tags": ["育人案例"],
-      "definition": "高校思政育人典型案例与品牌项目：工作案例、一院一品、经验做法、可借鉴迁移的育人模式。"
+      "name": "育人实践案例",
+      "group": "reform",
+      "tags": ["育人实践案例"],
+      "definition": "高校思政育人典型案例与品牌项目：五育并举、一院一品、工作案例、可借鉴迁移的育人模式与具体做法。"
     },
     {
-      "slug": "party-building",
-      "name": "党建与从严治党",
-      "group": "hotspot",
-      "tags": ["党建与从严治党"],
-      "definition": "党的建设与全面从严治党部署：党员教育、基层组织建设、八项规定精神、风清气正育人生态。"
-    },
-    {
-      "slug": "ai-education",
-      "name": "AI与教育数字化",
-      "group": "hotspot",
-      "tags": ["AI与教育数字化"],
-      "definition": "人工智能与教育数字化趋势：AI赋能思政工作、数字校园、智慧思政、教育数字化转型政策与实践。"
+      "slug": "digital-education",
+      "name": "教育数字化",
+      "group": "reform",
+      "tags": ["教育数字化"],
+      "definition": "人工智能与教育数字化：AI 赋能思政工作、数字校园、智慧思政、教育数字化转型的政策与实践。不含网络生态治理内容。"
     }
   ]
 }

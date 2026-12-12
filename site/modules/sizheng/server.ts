@@ -1,7 +1,7 @@
 // AI生成
 // 思政智汇的站点模块：把本站独有的两类内容挂进 Agent 与 MCP——
 // ① 政策解读（get_insights / get_insight，核心差异化能力，原来只有网页没有接口）；
-// ② 主题浏览（list_topics / get_topic，按 4 组 12 主题看动态，供辅导员按工作领域检索）。
+// ② 主题浏览（list_topics / get_topic，按 4 组 10 主题看动态，供辅导员按工作领域检索）。
 // 注册进 SERVER_MODULES 后，MCP 服务器、/api/v1/agent、llms.txt 与 Agent 接入页自动同步，不改框架代码。
 import { z } from "zod";
 import type { ServerModule } from "@aihot/backend/modules";
@@ -18,7 +18,7 @@ function insightLine(i: { articleId: string; title: string; sourceName: string; 
 const INSIGHTS_INPUT = z.strictObject({ tag: z.string().min(1).max(24).optional().describe("Optional tag to filter insights (e.g. 辅导员, 就业). Omit for all."), limit: z.number().int().min(1).max(30).default(10).describe("Maximum number of insights, from 1 to 30."), });
 const INSIGHT_INPUT = z.strictObject({ article_id: z.string().min(1).max(128).describe("The insight's article ID (publicId), from get_insights items. Never guess it."), });
 const TOPICS_INPUT = z.strictObject({});
-const TOPIC_INPUT = z.strictObject({ slug: z.string().min(1).max(64).describe("Topic slug from list_topics (e.g. fudaoyuan, support-education). Never guess it."), page: z.number().int().min(1).max(50).default(1).describe("Page number of the topic's item list, from 1 to 50."), });
+const TOPIC_INPUT = z.strictObject({ slug: z.string().min(1).max(64).describe("Topic slug from list_topics (e.g. sanquan-education, career-employment). Never guess it."), page: z.number().int().min(1).max(50).default(1).describe("Page number of the topic's item list, from 1 to 50."), });
 const CACHE = "public, max-age=60";
 const module: ServerModule = {
   name: "sizheng",
@@ -82,14 +82,14 @@ const module: ServerModule = {
       {
         path: "/topics",
         title: "主题总览",
-        ask: "想按工作领域（思政主线、学生成长、高校实践、形势热点）浏览",
+        ask: "想按工作领域（形势与热点、思政主线、学生成长、教育改革）浏览",
         etagPrefix: "agent-topics",
         cacheControl: CACHE,
         answer: async () => { const res = await listTopicSummaries(); const head = `${SITE.name} 的主题目录（按组）：\n`; const byGroup = res.groups.map((g) => { const topics = res.topics.filter((t) => t.group === g.key); return `**${g.name}**（${g.blurb}）\n` + topics.map((t) => `- ${t.name}（${t.total} 条，近 30 天 ${t.recent} 条）：${t.definition}`).join("\n"); }); return head + byGroup.join("\n\n"); },
         mcp: {
           tool: "list_topics",
           use: "for the topic directory by work area",
-          description: `List ${SITE.name}'s topic directory: 12 topics in 4 groups (思政主线/学生成长/高校实践/形势热点), each with its content counts and definition. Use this to browse by work area; then get_topic for one topic's items.`,
+          description: `List ${SITE.name}'s topic directory: 10 topics in 4 groups (形势与热点/思政主线/学生成长/教育改革), each with its content counts and definition. Use this to browse by work area; then get_topic for one topic's items.`,
           input: TOPICS_INPUT,
           run: async () => {
             const res = await listTopicSummaries();
@@ -110,7 +110,7 @@ const module: ServerModule = {
         mcp: {
           tool: "get_topic",
           use: "for one topic's latest items by slug",
-          description: `Get one ${SITE.name} topic's item list by slug from list_topics (e.g. fudaoyuan for 辅导员, support-education for 帮扶育人): paginated editorial picks under that topic, newest first.`,
+          description: `Get one ${SITE.name} topic's item list by slug from list_topics (e.g. sanquan-education for 三全育人, career-employment for 就业与生涯): paginated editorial picks under that topic, newest first.`,
           input: TOPIC_INPUT,
           run: async (args) => {
             const { slug, page } = args as { slug: string; page?: number };
@@ -132,4 +132,4 @@ const module: ServerModule = {
     ],
   },
 };
-export default module;
+export default module;

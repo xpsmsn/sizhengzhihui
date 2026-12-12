@@ -57,7 +57,7 @@ async function seat(src: string, key: string, opts: { tags?: string[]; score: nu
 test("热点榜单给每条带上站内主题，没有标签的不编造", async () => {
   const src = await source("focus");
   await seat(src, "topic-tag", { tags: ["思政课建设"], score: 90 });
-  await seat(src, "topic-two", { tags: ["五育并举", "教育规划"], score: 80 });
+  await seat(src, "topic-two", { tags: ["育人实践案例", "教育规划与改革"], score: 80 });
   await seat(src, "topic-none", { score: 70 });
   const hot = await loadHot();
   assert.equal(hot.entries.length, 3);

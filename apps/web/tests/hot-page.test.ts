@@ -8,8 +8,8 @@ import { startWebServer, type WebServer } from "./web-server.ts";
 
 const PARTY = { slug: "party-building", name: "党建与从严治党" };
 const CAREER = { slug: "career-employment", name: "就业与生涯" };
-const DIGITAL = { slug: "ai-education", name: "AI与教育数字化" };
-const GROWTH = { slug: "support-education", name: "帮扶育人" };
+const DIGITAL = { slug: "digital-education", name: "教育数字化" };
+const GROWTH = { slug: "sanquan-education", name: "三全育人" };
 const entry = (rank: number, topic: object | null, title: string) => ({
   rank, story: { publicId: "p" + rank, title }, heat: 100 - rank, trend: "unknown", trendPct: null,
   badges: [], participantCount: 0, sourceCount: 1, sourceNames: ["教育部·工作动态"], participants: [],
@@ -45,7 +45,7 @@ test("头条独占一版，其余按议题分块，导语数出议题数", async
   const html = await page();
   assert.ok(html.includes("思政圈在聊"), "导语在");
   assert.ok(html.includes("三件事"), "头条议题算一件，共三件");
-  assert.deepEqual(heads(html), ["党建与从严治党", "就业与生涯", "AI与教育数字化"], "块按块内最高 rank 排");
+  assert.deepEqual(heads(html), ["党建与从严治党", "就业与生涯", "教育数字化"], "块按块内最高 rank 排");
   assert.ok(html.includes("块内标题") && html.includes("头条标题"));
   assert.ok(html.includes('href="/topics/career-employment"'), "进入主题链到主题页");
   assert.ok(html.includes('href="/items/i1"'), "标题链到条目页");
@@ -57,7 +57,7 @@ test("头条独有的议题只占索引一行，不生成块", async () => {
   entries = [entry(1, DIGITAL, "数字头条"), entry(2, PARTY, "党建一"), entry(3, PARTY, "党建二"), entry(4, CAREER, "就业标题"), entry(5, GROWTH, "帮扶标题")];
   const html = await page();
   assert.ok(html.includes("四件事"));
-  assert.deepEqual(heads(html), ["党建与从严治党", "就业与生涯", "帮扶育人"], "AI与教育数字化 只有索引行");
+  assert.deepEqual(heads(html), ["党建与从严治党", "就业与生涯", "三全育人"], "教育数字化 只有索引行");
   assert.ok(html.includes("数字头条"), "头条本身在");
 });
 

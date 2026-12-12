@@ -418,9 +418,18 @@ export function normalizeTags(v: unknown): string[] {
     if (tag && ALLOWED_TAGS.has(tag) && !tags.includes(tag)) tags.push(tag);
   }
   const isCategory = (t: string) => (CATEGORY_TAGS as readonly string[]).includes(t);
+  const isTopic = (t: string) => (TOPIC_TAGS as readonly string[]).includes(t);
   const categoryIndex = tags.findIndex(isCategory);
   const category = categoryIndex >= 0 ? tags[categoryIndex]! : CATEGORY_TAGS[CATEGORY_TAGS.length - 1]!;
-  return [category, ...tags.filter((t) => t !== category)].slice(0, 6);
+  // 一篇材料只确定一个主主题：模型按贴切度排序，保留第一个主题标签，其余主题标签丢弃。
+  let topicSeen = false;
+  const rest = tags.filter((t) => t !== category).filter((t) => {
+    if (!isTopic(t)) return true;
+    if (topicSeen) return false;
+    topicSeen = true;
+    return true;
+  });
+  return [category, ...rest].slice(0, 6);
 }
 export const CATEGORY_GUIDE = CATEGORIES.map((c) => `- ${c.key}（${c.label}）：${c.guide}`).join("\n");
 export const isRelease = (category: string | null, tags: readonly string[]) => RELEASE !== null && category === RELEASE.category && tags.includes(RELEASE.tag);
