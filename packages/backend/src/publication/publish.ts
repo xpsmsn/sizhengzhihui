@@ -18,6 +18,7 @@ import {
   bodyModeOf, channelOf, displayTags, isIndexable, isPoolEligible, isSelectable, mayRedistribute, publicSourceName, type SourceFacts,
 } from "./scope.ts";
 import { latestCompositeCondition, ownFactEvidenceCondition } from "./scope.ts";
+import { findDuplicateFact } from "./duplicate.ts";
 interface ArticleRow {
   id: string;
   source_id: string;
@@ -37,6 +38,10 @@ interface ArticleRow {
   grouped_at: Date | null;
   grouping_status: "pending" | "complete" | "failed";
   selection_adds_value: boolean | null;
+  body_fingerprint: string | null;
+  body_minhash: number[] | null;
+  fingerprint_kind: string | null;
+  body_length: number;
 }
 interface AnalysisRow {
   id: number;
@@ -193,7 +198,9 @@ export async function publishArticle(articleId: string, options: PublishOptions 
 export async function publishArticleTx(tx: Tx, articleId: string, options: PublishOptions = {}): Promise<PublishResult | null> {
   const [article] = await tx<ArticleRow[]>`
     SELECT id, source_id, url, title, language, published_at, discovered_at, timeline_at, backfill, body_status,
-           body_text, body_licence, body_licence_override, x_post, x_article, grouped_at, grouping_status, selection_adds_value
+           body_text, body_licence, body_licence_override, x_post, x_article, grouped_at, grouping_status, selection_adds_value,
+           body_fingerprint, body_minhash, fingerprint_kind,
+           length(coalesce(body_text, '')) AS body_length
     FROM articles WHERE id = ${articleId} FOR UPDATE`;
   if (!article) return null;
   if (options.releasedAt && article.grouping_status === "pending") {
@@ -207,11 +214,27 @@ export async function publishArticleTx(tx: Tx, articleId: string, options: Publi
     SELECT id, relevance, category, tags, subjects, title_zh, summary_zh, reason_zh, score, selected
     FROM analyses WHERE article_id = ${articleId} ORDER BY input_revision DESC, id DESC LIMIT 1`;
   const [override] = await tx<OverrideRow[]>`SELECT fields, visibility FROM editorial_overrides WHERE article_id = ${articleId}`;
-  const [membership] = await tx<{ fact_id: number; story_id: number | null }[]>`
+  let [membership] = await tx<{ fact_id: number; story_id: number | null }[]>`
     SELECT fa.fact_id, f.story_id FROM fact_articles fa JOIN facts f ON f.id = fa.fact_id
     LEFT JOIN stories s ON s.id = f.story_id
     WHERE fa.article_id = ${articleId} AND NOT ${latestCompositeCondition(sql`${articleId}`)} AND fa.role IN ('primary', 'report') AND (s.id IS NULL OR s.merged_into IS NULL)
     ORDER BY (fa.role = 'primary') DESC, fa.created_at LIMIT 1`;
+  // 确定性重复闸门：没有分组归属时，用正文指纹并入已入选的同事件，不另起席位。
+  if (!membership) {
+    const duplicate = await findDuplicateFact(tx, {
+      articleId,
+      bodyFingerprint: article.body_fingerprint,
+      bodyMinhash: article.body_minhash,
+      fingerprintKind: article.fingerprint_kind,
+      bodyLength: article.body_length,
+    });
+    if (duplicate) {
+      await tx`INSERT INTO fact_articles (fact_id, article_id, role, created_at)
+               VALUES (${duplicate.factId}, ${articleId}, 'report', now())
+               ON CONFLICT (fact_id, article_id) DO NOTHING`;
+      membership = { fact_id: duplicate.factId, story_id: duplicate.storyId };
+    }
+  }
   const [previous] = await tx<PublicationRow[]>`SELECT * FROM publications WHERE article_id = ${articleId}`;
   const seatFacts = [...new Set([previous?.fact_id, membership?.fact_id].filter((x): x is number => typeof x === "number"))].sort((a, b) => a - b);
   for (const fact of seatFacts) await tx`SELECT pg_advisory_xact_lock(hashtext(${`seat:${fact}`}))`;
@@ -359,4 +382,4 @@ export async function republishSource(sourceId: string, onProgress?: (done: numb
     await onProgress?.(done, total);
   }
   return { total, changed, reduced };
-}
+}
