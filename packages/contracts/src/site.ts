@@ -213,6 +213,8 @@ export interface HotEntryView {
   cover: { url: string; srcSet?: string; width: number | null; height: number | null } | null;
   reportCount?: number;
   itemId: string | null;
+  /** 这条内容所属的站内主题（industry/topics.json 里顺序在前的那个）；没有标签时为 null。 */
+  topic: TopicLink | null;
 }
 export interface HotResponse {
   computedAt: string | null;

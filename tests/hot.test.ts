@@ -6,6 +6,7 @@ import { randomUUID } from "node:crypto";
 import { after, describe, test } from "node:test";
 import { closeDb as closeDbReal, sql } from "@aihot/backend/db";
 import { heatRows, snapshotHeat } from "@aihot/backend/events/hot";
+import { loadHot } from "@aihot/backend/publication/stories";
 const closeDb = async (): Promise<void> => {}; // the shared pool closes once at the end of this file
 // Heat is counted from the evidence as it stands: a withdrawn report no longer counts and a source
 // counts in its current role; participants are independent actors (one company's channels are one,
@@ -38,6 +39,32 @@ async function story() {
   const [s] = await sql<{ id: number }[]>`INSERT INTO stories (public_id, title) VALUES (${randomUUID()}, ${T}) RETURNING id`; return s!.id;
 }
 const rowOf = async (id: number, at = AT) => (await heatRows(at)).find((r) => Number(r.story_id) === id);
+/** 一条进了「近期关注」的精选内容。 */
+async function seat(src: string, key: string, opts: { tags?: string[]; score: number }) {
+  n += 1;
+  const id = T + "-s" + n;
+  const url = "https://example.org/" + id;
+  const at = new Date(Date.now() - 60_000);
+  await sql`INSERT INTO articles (id, source_id, identity_key, url, title, discovered_at, timeline_at)
+            VALUES (${id}, ${src}, ${id}, ${url}, ${id}, ${at}, ${at})`;
+  const [analysis] = await sql`INSERT INTO analyses (article_id, input_revision, origin, output)
+    VALUES (${id}, 1, 'rule', ${sql.json({})}) RETURNING id`;
+  await sql`INSERT INTO publications (article_id, analysis_id, revision, visibility, eligible, selected, visible_after,
+      title, source_id, channel, first_party, url, tags, score, discovered_at, timeline_at, body_mode, sort_at)
+    VALUES (${id}, ${analysis!.id}, 1, 'public', true, true, ${at}, ${id}, ${src}, 'news', false,
+      ${url}, ${opts.tags ?? []}, ${opts.score}, ${at}, ${at}, 'summary', ${at})`;
+}
+test("热点榜单给每条带上站内主题，没有标签的不编造", async () => {
+  const src = await source("focus");
+  await seat(src, "topic-tag", { tags: ["思政课建设"], score: 90 });
+  await seat(src, "topic-two", { tags: ["五育并举", "教育规划"], score: 80 });
+  await seat(src, "topic-none", { score: 70 });
+  const hot = await loadHot();
+  assert.equal(hot.entries.length, 3);
+  assert.equal(hot.entries[0]!.topic?.slug, "sizheng-course");
+  assert.equal(hot.entries[1]!.topic?.slug, "education-planning", "多个主题取 industry/topics.json 顺序里的第一个");
+  assert.equal(hot.entries[2]!.topic, null, "没有标签的内容不编造议题");
+});
 test("editorial heat follows factual membership; signal-only evidence survives without a fact", async () => {
   const s = await story(); const report = await signal(s, await source('member'), 1); await signal(s, await source('mention'), 1, {role:'mention'}); await signal(s, await source('orphan'), 1, {role:null});
   await signal(s, await source('composite'), 1, {composite:true}); await signal(s, await source('signal-only', {mode:'hot_signal'}), 1, {role:null,kind:'signal'});

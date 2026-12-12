@@ -156,11 +156,44 @@ async function queryHotCovers({ entries }: HotRanking) {
   return covers;
 }
 const RECENT_FOCUS_LIMIT = 10;
+/** 每条内容命中的站内主题 slug，顺序即 topicMembership 的顺序（第一个就是页面显示的主题）。 */
+async function hotTopicsFor(articleIds: string[]): Promise<Map<string, string[]>> {
+  const rows = articleIds.length
+    ? await sql<{ article_id: string; topics: string[] }[]>`
+        SELECT p.article_id, ${topicMembership()} AS topics
+        FROM publications p WHERE p.article_id = ANY(${articleIds}::text[])`
+    : [];
+  return new Map(rows.map((r) => [r.article_id, r.topics ?? []]));
+}
 export async function loadHot(): Promise<HotResponse> {
   const now = new Date();
   const rows = await recentFocusRows(now, RECENT_FOCUS_LIMIT);
   if (!rows.length) return { computedAt: null, windowHours: RECENT_FOCUS_DAYS * 24, entries: [] };
-  return { computedAt: now.toISOString(), windowHours: RECENT_FOCUS_DAYS * 24, entries: rows.map((r, i) => ({ rank: i + 1, story: { publicId: r.story_public_id ?? r.article_id, title: r.title }, heat: r.score ?? 0, trend: "unknown" as const, trendPct: null, badges: [] as Array<"surge" | "new" | "rising">, participantCount: 0, sourceCount: r.source_count, reportCount: r.report_count, sourceNames: r.source_names.map(publicSourceName), participants: [], spark: [], summary: r.summary, latest: null, cover: null, itemId: r.story_public_id ? null : r.article_id, })), };
+  const topics = await hotTopicsFor(rows.map((r) => r.article_id));
+  const topicOf = (articleId: string) => topicLinks(topics.get(articleId) ?? [])[0] ?? null;
+  return {
+    computedAt: now.toISOString(),
+    windowHours: RECENT_FOCUS_DAYS * 24,
+    entries: rows.map((r, i) => ({
+      rank: i + 1,
+      story: { publicId: r.story_public_id ?? r.article_id, title: r.title },
+      heat: r.score ?? 0,
+      trend: "unknown" as const,
+      trendPct: null,
+      badges: [] as Array<"surge" | "new" | "rising">,
+      participantCount: 0,
+      sourceCount: r.source_count,
+      reportCount: r.report_count,
+      sourceNames: r.source_names.map(publicSourceName),
+      participants: [],
+      spark: [],
+      summary: r.summary,
+      latest: null,
+      cover: null,
+      itemId: r.story_public_id ? null : r.article_id,
+      topic: topicOf(r.article_id),
+    })),
+  };
 }
 export async function v1HotTopics() {
   const rows = await recentFocusRows(new Date(), RECENT_FOCUS_LIMIT);
@@ -336,7 +369,7 @@ import { proxiedImage, proxiedImageSet } from "../media/imgproxy.ts";
 import { heatSeries, type HotRanking } from "../events/hot.ts";
 import { REPRESENTATIVE_COLUMNS, compositeCondition, evidenceCondition, itemUrl, listedCondition, ownFactEvidenceCondition, pickRepresentative, publicSourceName, selectedCondition, storyReportCondition, storyUrl, v1StoryApiUrl, v1StoryUrl, type RepresentativeIdentity } from "./scope.ts";
 import { RECENT_FOCUS_DAYS, latestHotRanking, recentFocusRows } from "./hot.ts";
-import { topicsOfStory } from "./topics.ts";
+import { topicLinks, topicMembership, topicsOfStory } from "./topics.ts";
 import { sha256, stableJson } from "../lib/ids.ts";
 import { type CategoryKey, type ChannelKey } from "@aihot/contracts/taxonomy";
 import { categoryCondition, channelCondition, tagCondition } from "./items.ts";
