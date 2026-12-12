@@ -82,8 +82,9 @@ function Masthead({ hot, topicCount, reports }: { hot: HotResponse; topicCount: 
         <div className="min-w-0">
           <h1 data-page-title="" className="font-display text-[46px] font-bold leading-none tracking-[0.08em] text-ink sm:text-[64px] lg:text-[76px]">近期关注</h1>
           <p className="mt-3 text-[12px] tracking-[0.42em] text-ink-4">{REPORTS.imprint}</p>
+          <p className="mt-2 text-[12px] text-ink-4 sm:hidden">过去 <span className="num">{days}</span> 天 · <span className="num">{hot.entries.length}</span> 条精选 · <span className="num">{topicCount}</span> 个议题 · <span className="num">{reports}</span> 篇报道</p>
         </div>
-        <div className="flex items-stretch overflow-hidden rounded-panel bg-bg-sunk">
+        <div className="hidden sm:flex items-stretch overflow-hidden rounded-panel bg-bg-sunk">
           <div className="flex min-w-[112px] flex-col items-center justify-center px-4 py-4">
             <div className="num text-[46px] font-black leading-none tracking-[-0.04em] text-ink lg:text-[60px]">{hot.entries.length}</div>
             <div className="mt-1.5 text-[12px] text-ink-3">条精选</div>
@@ -133,6 +134,7 @@ function Lead({ e }: { e: HotEntryView }) {
         </h2>
         {e.summary && <p className="mt-5 text-[15.5px] leading-[1.9] text-ink-2 lg:text-[16.5px]">{e.summary}</p>}
         <p className="mt-5 text-[12.5px] text-ink-4">来源：{e.sourceNames.join("、") || countLine(e)}</p>
+        <p className="mt-2 text-[12px] text-ink-4 lg:hidden">{countLine(e)} · AI 评分 <span className="num">{Math.round(e.heat)}</span></p>
         {e.topic && (
           <p className="mt-2 text-[12.5px]">
             <IntentLink viewTransition to={"/topics/" + e.topic.slug} className="relative z-10 inline-flex items-center gap-0.5 font-medium text-accent hover:underline">
@@ -141,7 +143,7 @@ function Lead({ e }: { e: HotEntryView }) {
           </p>
         )}
       </div>
-      <div className="mt-6 lg:mt-0"><ScorePlate e={e} /></div>
+      <div className="hidden lg:mt-0 lg:block"><ScorePlate e={e} /></div>
     </article>
   );
 }
