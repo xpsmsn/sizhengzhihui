@@ -1,8 +1,7 @@
 // AI生成
 // Run after `npm run build -w @aihot/web`. Real production server/router, synthetic HTTP API only.
 // Failure cases: the masthead numbering the newest of 405 issues 400 (the navigation index's length); an
-// issue older than the index losing its number; the calendar marking that issue as not published; the
-// daily archive counting 400 issues beside a masthead that numbers 405.
+// issue older than the index losing its number; the calendar marking that issue as not published.
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { after, before, test } from "node:test";
@@ -11,7 +10,7 @@ import { isoWeekLabel } from "@aihot/contracts/time";
 import { issueNumber, periodGrid } from "../app/features/report/format.ts";
 import { startWebServer, type WebServer } from "./web-server.ts";
 
-const kinds: ReportKind[] = ["daily", "weekly", "monthly"];
+const kinds: ReportKind[] = ["weekly", "monthly"];
 const keys = Object.fromEntries(kinds.map((kind) => [kind, Array.from({ length: 405 }, (_, i) => {
   if (kind === "monthly") return new Date(Date.UTC(2020, i, 1)).toISOString().slice(0, 7);
   const day = new Date(Date.UTC(2020, 0, 6 + i * (kind === "weekly" ? 7 : 1))).toISOString().slice(0, 10);
@@ -30,8 +29,7 @@ const api = createServer((req, res) => {
   const path = new URL(req.url!, "http://api.local").pathname;
   res.setHeader("Content-Type", "application/json");
   if (path === "/api/site/meta") return res.end(JSON.stringify({ changelogVersion: "2026-09-28T12:00" }));
-  if (path === "/api/site/reports/daily") return res.end(JSON.stringify({ kind: "daily", items: index("daily").map((entry) => ({ ...entry, count: 1 })) }));
-  const match = /^\/api\/site\/reports\/(daily|weekly|monthly)\/(.+)$/.exec(path);
+  const match = /^\/api\/site\/reports\/(weekly|monthly)\/(.+)$/.exec(path);
   if (match) {
     const kind = match[1] as ReportKind;
     const key = match[2]!;
@@ -83,9 +81,3 @@ for (const kind of kinds) {
     assert.match(stale.cells.find((cell) => cell.key === first)!.label, /第 10 期/, "the report's own number wins over an older navigation");
   });
 }
-
-test("the daily archive counts every issue, as the masthead numbers them", async () => {
-  const response = await fetch(`${web.origin}/daily/archive`);
-  assert.equal(response.status, 200, web.logs());
-  assert.match(masthead(await response.text()), /共\s*405\s*期/);
-});

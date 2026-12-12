@@ -1,9 +1,10 @@
-// AI生成
+import { useEffect, useState, useSyncExternalStore } from "react";
+import { beijingDate } from "@aihot/contracts/time";
+import { sessionCache } from "./session-cache";
+
 // Reader state kept only in this browser, and the site's one guarded way to browser storage. Keep the
 // keys and formats once readers have data under them: existing readers' data must stay readable as-is.
 // Storage failures degrade silently.
-import { useEffect, useSyncExternalStore } from "react";
-import { beijingDate } from "@aihot/contracts/time";
 
 export const KEYS = {
   starred: "aihot-starred-items",
@@ -34,7 +35,6 @@ export interface LocalStarredItem {
 
 type StorageKind = "local" | "session";
 
-// Reading the storage property itself throws where the browser blocks storage.
 function storage(kind: StorageKind): Storage | null {
   try {
     return kind === "local" ? window.localStorage : window.sessionStorage;
@@ -43,7 +43,6 @@ function storage(kind: StorageKind): Storage | null {
   }
 }
 
-/** A stored string; null when it is missing or storage is unavailable. */
 export function readRaw(key: string, kind: StorageKind = "local"): string | null {
   try {
     return storage(kind)?.getItem(key) ?? null;
@@ -52,7 +51,6 @@ export function readRaw(key: string, kind: StorageKind = "local"): string | null
   }
 }
 
-/** A stored JSON value; null when it is missing, unreadable or not JSON. */
 export function readJson(key: string, kind: StorageKind = "local"): unknown {
   const raw = readRaw(key, kind);
   if (!raw) return null;
@@ -63,7 +61,6 @@ export function readJson(key: string, kind: StorageKind = "local"): unknown {
   }
 }
 
-/** Stores a string, or removes the key for null; false when nothing was saved (storage full or unavailable). */
 export function writeRaw(key: string, value: string | null, kind: StorageKind = "local"): boolean {
   try {
     const s = storage(kind);
@@ -76,13 +73,11 @@ export function writeRaw(key: string, value: string | null, kind: StorageKind = 
   }
 }
 
-/** The keys in this browser's storage; none when it is unavailable. */
 export function storedKeys(kind: StorageKind): string[] {
   const s = storage(kind);
   return s ? Array.from({ length: s.length }, (_, i) => s.key(i)!) : [];
 }
 
-// change notification (same tab via events, other tabs via the storage event)
 const listeners = new Map<string, Set<() => void>>();
 let subscribers = 0;
 function emit(key?: string) {
@@ -94,7 +89,6 @@ function onStorage(event: StorageEvent) {
   if (event.storageArea && event.storageArea !== storage("local")) return;
   if (event.key === null) cache.clear();
   else cache.delete(event.key);
-  // Clear the snapshot once, before notifying all cards. Each key is parsed at most once.
   emit(event.key ?? undefined);
 }
 function subscribeKey(key: string) {
@@ -116,7 +110,6 @@ const subscribeTheme = subscribeKey(KEYS.theme);
 const subscribeChangelog = subscribeKey(KEYS.changelogSeen);
 const subscribeRecentSearches = subscribeKey(KEYS.recentSearches);
 
-// Snapshot cache so useSyncExternalStore gets stable references between changes.
 const cache = new Map<string, unknown>();
 function cached<T>(key: string, compute: () => T): T {
   if (!cache.has(key)) cache.set(key, compute());
@@ -127,21 +120,17 @@ function invalidate(key: string) {
   emit(key);
 }
 
-// Another tab may have written since this tab cached its snapshots (its storage event can still be on
-// the way): every edit reads fresh values first.
 function editLocalData<T>(change: () => T): T {
   cache.clear();
   return change();
 }
 
-// starred
 function isStarredItem(v: unknown): v is LocalStarredItem {
   if (!v || typeof v !== "object") return false;
   const o = v as Record<string, unknown>;
   return typeof o.id === "string" && ID_PATTERN.test(o.id) && typeof o.title === "string";
 }
 
-// A parseable instant can still overflow when shifted into the page's display timezone.
 function isDisplayableDate(value: unknown): value is string {
   if (typeof value !== "string") return false;
   try {
@@ -202,7 +191,6 @@ export function removeStar(id: string) {
   });
 }
 
-// read items (LRU, newest first)
 export function getReadIds(): string[] {
   return cached(KEYS.read, () => {
     const parsed = readJson(KEYS.read);
@@ -231,7 +219,6 @@ export function markRead(id: string) {
   });
 }
 
-// theme
 export type ThemePreference = "light" | "dark" | null;
 
 export function getThemePreference(): ThemePreference {
@@ -255,10 +242,8 @@ export function resolvedTheme(pref: ThemePreference = getThemePreference()): "li
 
 const THEME_COLOR = { light: "#faf9f6", dark: "#13191c" } as const;
 
-/** Puts a theme on the page: the document's data-theme and the browser's theme colour. */
 export function applyTheme(theme: "light" | "dark", followsSystem: boolean) {
   document.documentElement.setAttribute("data-theme", theme);
-  // The two theme-color tags answer the system scheme; a chosen theme sets both to its own colour.
   for (const meta of document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]')) {
     const scheme = meta.media.includes("dark") ? "dark" : "light";
     meta.content = followsSystem ? THEME_COLOR[scheme] : THEME_COLOR[theme];
@@ -272,7 +257,6 @@ export function applyTheme(theme: "light" | "dark", followsSystem: boolean) {
 export function useThemeSync() {
   const pref = useThemePreference();
   useEffect(() => {
-    // Read the stored choice itself: during hydration the hook still reports the server's "none".
     const current = getThemePreference();
     applyTheme(resolvedTheme(current), current === null);
     if (current !== null) return;
@@ -288,10 +272,8 @@ export function useThemeSync() {
   }, [pref]);
 }
 
-/** Inline script run before paint so the first frame already has the reader's theme. */
 export const THEME_BOOT_SCRIPT = `(function(){try{var t=localStorage.getItem('${KEYS.theme}');if(t==='light'||t==='dark'){var c=t==='dark'?'${THEME_COLOR.dark}':'${THEME_COLOR.light}';document.querySelectorAll('meta[name="theme-color"]').forEach(function(m){m.content=c})}else{t=window.matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light'}document.documentElement.setAttribute('data-theme',t)}catch(e){document.documentElement.setAttribute('data-theme','light')}})();`;
 
-// changelog red dot
 function getChangelogSeen(): string | null {
   const v = readRaw(KEYS.changelogSeen);
   return v && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(v) ? v : null;
@@ -302,7 +284,6 @@ export function setChangelogSeen(version: string) {
   invalidate(KEYS.changelogSeen);
 }
 
-// recent searches (newest first, at most RECENT_SEARCH_LIMIT; this browser only)
 function getRecentSearches(): string[] {
   return cached(KEYS.recentSearches, () => {
     const parsed = readJson(KEYS.recentSearches);
@@ -310,7 +291,6 @@ function getRecentSearches(): string[] {
   });
 }
 
-/** Puts a search first (the same words in another case replace the older entry). */
 export function addRecentSearch(query: string) {
   const q = query.trim().slice(0, RECENT_SEARCH_MAX_CHARS);
   if (!q) return;
@@ -324,11 +304,9 @@ export function clearRecentSearches() {
   invalidate(KEYS.recentSearches);
 }
 
-// the page the reader was on (feedback records where a problem was seen)
 const LAST_PAGE_KEY = "aihot:last-page";
 const NOT_A_PLACE = /^\/(feedback|more)(\/|$)|^\/admin(\/|$)/;
 
-/** Called on every in-site navigation: remembers the latest real page, never feedback, "更多" or the admin. */
 export function rememberPage(path: string) {
   if (!NOT_A_PLACE.test(path)) writeRaw(LAST_PAGE_KEY, path, "session");
 }
@@ -338,7 +316,6 @@ export function lastPage(): string | null {
   return v && v.startsWith("/") && !v.startsWith("//") ? v : null;
 }
 
-// export / import (version 1)
 export interface ExportBundle {
   version: 1;
   starred: LocalStarredItem[];
@@ -357,11 +334,9 @@ export interface ImportReport {
   readAdded: number;
   readSkipped: number;
   themeApplied: boolean;
-  /** The stars were saved but the read marks could not be (storage full or unavailable). */
   readFailed: boolean;
 }
 
-/** Merge: existing stars are not overwritten, read ids are unioned, theme only if unset. */
 export function importBundle(text: string): ImportReport {
   if (text.length > IMPORT_MAX_CHARS) throw new Error("文件过大（上限 2,000,000 字符）");
   let data: unknown;
@@ -379,7 +354,6 @@ export function importBundle(text: string): ImportReport {
   });
 }
 
-/** Stored stars that cannot be read (not JSON, not a list): an import must not write over them. */
 function starredUnreadable(): boolean {
   const raw = readRaw(KEYS.starred);
   if (!raw) return false;
@@ -392,7 +366,6 @@ function starredUnreadable(): boolean {
 
 function mergeLocalData(incoming: { starred: unknown[]; read: unknown[]; theme: unknown }): ImportReport {
   return editLocalData(() => {
-    // The reader's own data stays recoverable (export it, or fix it) rather than replaced by the import.
     if (starredUnreadable()) throw new Error("这台设备上已有的收藏数据无法读取，为避免覆盖，这次没有导入。");
     const current = getStarred();
     const have = new Set(current.map((s) => s.id));
@@ -408,9 +381,7 @@ function mergeLocalData(incoming: { starred: unknown[]; read: unknown[]; theme: 
     const accepted = additions.slice(0, room);
     starredSkipped += additions.length - accepted.length;
     const mergedStarred = [...current, ...accepted].sort((a, b) => Date.parse(b.savedAt) - Date.parse(a.savedAt));
-    // An import is reported only after it was written; a failure here leaves the browser as it was.
     if (!writeRaw(KEYS.starred, JSON.stringify(mergedStarred))) throw new Error("浏览器存储已满或不可用，这次没有导入任何内容。");
-
     const readIds = getReadIds();
     const readHave = new Set(readIds);
     const readAdditions: string[] = [];
@@ -424,7 +395,6 @@ function mergeLocalData(incoming: { starred: unknown[]; read: unknown[]; theme: 
     const readRoom = Math.max(0, READ_LIMIT - readIds.length);
     readSkipped += Math.max(0, readAdditions.length - readRoom);
     const readFailed = !writeRaw(KEYS.read, JSON.stringify([...readIds, ...readAdditions.slice(0, readRoom)]));
-
     let themeApplied = false;
     if (!getThemePreference() && (incoming.theme === "light" || incoming.theme === "dark")) {
       themeApplied = writeRaw(KEYS.theme, incoming.theme);
@@ -435,10 +405,8 @@ function mergeLocalData(incoming: { starred: unknown[]; read: unknown[]; theme: 
   });
 }
 
-/** Imports from elsewhere (the site's modules') merge through the same path. */
 export { mergeLocalData };
 
-// React hooks
 const EMPTY_STARRED: LocalStarredItem[] = [];
 const EMPTY_SET = new Set<string>();
 
@@ -465,4 +433,113 @@ export function useChangelogSeen(): string | null {
 const NO_SEARCHES: string[] = [];
 export function useRecentSearches(): string[] {
   return useSyncExternalStore(subscribeRecentSearches, getRecentSearches, () => NO_SEARCHES);
+}
+
+// Server-rendered content must be visible without JavaScript, and the first client render must match it.
+// Entrance animations therefore only play, and lists only restore a saved state at once, for components
+// mounted after hydration (client-side navigation, loaded-more content).
+
+let hydrated = false;
+
+export function isHydrated(): boolean {
+  return hydrated;
+}
+
+export function useEntrance(): boolean {
+  const [entrance] = useState(isHydrated);
+  return entrance;
+}
+
+export function useHydratedFlag() {
+  useEffect(() => {
+    hydrated = true;
+  }, []);
+}
+
+const PREFIX = "aihot:list:";
+const MAX_AGE_MS = 30 * 60 * 1000;
+
+export interface ListSnapshot<T> {
+  savedAt: number;
+  data: T;
+  anchor: { key: string; offset: number } | null;
+  scrollY: number;
+}
+
+const snapshots = sessionCache<ListSnapshot<unknown>>(PREFIX, MAX_AGE_MS);
+
+/**
+ * True when this document was loaded by the reader's reload. A reload asks for the latest list (the
+ * home page has no "new items" prompt), so it never restores a saved list; back and forward do.
+ */
+export function isReload(): boolean {
+  const nav = performance.getEntriesByType("navigation")[0] as PerformanceNavigationTiming | undefined;
+  return nav?.type === "reload";
+}
+
+export function saveSnapshot<T>(historyKey: string, data: T, flush = false) {
+  let anchor: ListSnapshot<T>["anchor"] = null;
+  const cards = document.querySelectorAll<HTMLElement>("[data-card-key]:not(.anim-collapse-out *)");
+  const head = cards[0]?.getBoundingClientRect();
+  let start = 0;
+  let end = head && head.bottom > 72 ? 0 : cards.length;
+  while (start < end) {
+    const middle = (start + end) >>> 1;
+    if (cards[middle]!.getBoundingClientRect().bottom > 72) end = middle;
+    else start = middle + 1;
+  }
+  const first = cards[start];
+  if (first) {
+    anchor = { key: first.dataset.cardKey!, offset: start === 0 ? head!.top : first.getBoundingClientRect().top };
+  }
+  snapshots.set(historyKey, { savedAt: Date.now(), data, anchor, scrollY: window.scrollY });
+  if (flush) snapshots.flush();
+}
+
+/**
+ * Saves the snapshot (with `data()` at that moment) whenever the reader leaves this history entry: a link
+ * within the site, back or forward, or the page going away.
+ */
+export function useSaveOnLeave(historyKey: string, data: () => unknown) {
+  useEffect(() => {
+    const save = () => saveSnapshot(historyKey, data());
+    const onHide = () => saveSnapshot(historyKey, data(), true);
+    const onClick = (event: MouseEvent) => {
+      if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+      const link = event.target instanceof Element ? event.target.closest<HTMLAnchorElement>("a[href]") : null;
+      if (!link || link.target === "_blank" || link.hasAttribute("download")) return;
+      const to = new URL(link.href, window.location.href);
+      if (to.origin === window.location.origin && to.pathname + to.search !== window.location.pathname + window.location.search) save();
+    };
+    document.addEventListener("click", onClick, true);
+    window.addEventListener("popstate", save);
+    window.addEventListener("pagehide", onHide);
+    return () => {
+      document.removeEventListener("click", onClick, true);
+      window.removeEventListener("popstate", save);
+      window.removeEventListener("pagehide", onHide);
+    };
+  }, [historyKey]);
+}
+
+export function readSnapshot<T>(historyKey: string): ListSnapshot<T> | null {
+  return snapshots.read(historyKey) as ListSnapshot<T> | null;
+}
+
+export function restoreAnchor(anchor: ListSnapshot<unknown>["anchor"], scrollY: number) {
+  const apply = () => {
+    if (anchor) {
+      const el = document.querySelector<HTMLElement>(`[data-card-key="${CSS.escape(anchor.key)}"]`);
+      if (el) {
+        const top = el.getBoundingClientRect().top + window.scrollY - anchor.offset;
+        window.scrollTo({ top, behavior: "instant" as ScrollBehavior });
+        return;
+      }
+    }
+    window.scrollTo({ top: scrollY, behavior: "instant" as ScrollBehavior });
+  };
+  requestAnimationFrame(() => {
+    apply();
+    setTimeout(apply, 120);
+  });
 }

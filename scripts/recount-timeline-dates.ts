@@ -28,12 +28,9 @@ import { closeDb, sql } from "@aihot/backend/db";
 import { beijingDate } from "@aihot/contracts/time";
 import { decideTimeline } from "@aihot/backend/content/materials";
 import { publishArticleTx } from "@aihot/backend/publication/publish";
-
 const apply = process.argv.includes("--apply");
 const fixShifted = process.argv.includes("--fix-shifted");
 const SHIFT_MS = 8 * 3600_000;
-
-/** A. 旧规则下按收录时间落位、但已有发布时间的正常条目。 */
 const dated = await sql<{ id: string; url: string; published_at: Date; discovered_at: Date }[]>`
   SELECT a.id, a.url, a.published_at, a.discovered_at FROM articles a
   WHERE NOT a.backfill AND a.published_at IS NOT NULL
@@ -41,7 +38,6 @@ const dated = await sql<{ id: string; url: string; published_at: Date; discovere
     AND NOT EXISTS (SELECT 1 FROM audit_log al
       WHERE al.subject = 'content:' || a.id AND al.action = 'content.correct-publication-date')
   ORDER BY a.published_at DESC`;
-
 const moved = dated.filter((r) => beijingDate(r.discovered_at) !== beijingDate(r.published_at));
 console.log(`A. 归日重算候选：${dated.length} 条，其中 ${moved.length} 条会从「收录日」挪回「发布日」：`);
 for (const r of moved.slice(0, 15)) {
@@ -51,16 +47,13 @@ if (moved.length > 15) console.log(`   …另 ${moved.length - 15} 条`);
 for (const r of moved.length < 15 ? dated.filter((r) => beijingDate(r.discovered_at) === beijingDate(r.published_at)).slice(0, 3) : []) {
   console.log(`   同日改时 ${r.published_at.toISOString()}  ${r.url}`);
 }
-
 let done = 0;
 for (const r of dated) {
   if (!apply) break;
   await sql`UPDATE articles SET timeline_at = ${r.published_at}, updated_at = now() WHERE id = ${r.id}`;
-  // The one entrance that owns the publication projection (timeline_at, sort_at fact anchors, seats).
   await sql.begin((tx) => publishArticleTx(tx, r.id));
   done += 1;
 }
-
 let shifted = 0;
 let shiftedPlanned = 0;
 if (fixShifted) {
@@ -89,7 +82,6 @@ if (fixShifted) {
     shifted += 1;
   }
 }
-
 console.log(`\n${apply ? "已写入" : "预计重算"} A：${apply ? done : dated.length} 条${fixShifted ? `；B：${apply ? shifted : shiftedPlanned} 条` : ""}。`);
 if (!apply) {
   console.log("确认后执行：node --env-file-if-exists=.env scripts/recount-timeline-dates.ts --apply");

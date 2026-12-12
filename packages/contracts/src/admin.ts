@@ -2,29 +2,15 @@
 // Admin API (/api/admin/*): what each back-office endpoint returns, shared by the api's admin
 // functions and the admin pages. Only administrators reach it; it changes with the admin UI and is
 // never a public contract. Rows mirror their SQL columns (snake_case); timestamps are ISO strings.
-
 declare const iso: unique symbol;
-
-/** An ISO 8601 time in a JSON body. The pages read it as a string; the api may produce it from a Date. */
 export type Timestamp = string & { readonly [iso]: true };
-
-/**
- * What the api may hand to JSON.stringify for a body of type T: a Date or an ISO string where the body
- * carries a Timestamp, everything else exactly as declared. Backend functions return `BeforeJson<AdminX>`;
- * the pages read `AdminX`.
- */
 export type BeforeJson<T> = T extends Timestamp ? string | Date : T extends readonly (infer U)[] ? BeforeJson<U>[] : T extends object ? { [K in keyof T]: BeforeJson<T[K]> } : T;
-
 export interface AdminMe {
   name: string;
   csrf: string;
   dev: boolean;
 }
-
-/** Items waiting for the admin, shown on the navigation: the engine's, and the modules' under their own keys. */
 export type AdminNavCounts = Partial<Record<"feedback" | "sources" | "runs", number>> & Record<string, number | undefined>;
-
-/** One manual change (audit_log), as a history list shows it. */
 export interface AdminAuditEntry {
   created_at: Timestamp;
   actor: string;
@@ -33,19 +19,14 @@ export interface AdminAuditEntry {
   before: unknown;
   after: unknown;
 }
-
 export interface AdminAuditRow extends AdminAuditEntry {
   id: number;
   subject: string | null;
 }
-
 export interface AdminAudit {
   page: number;
   rows: AdminAuditRow[];
 }
-
-// Sources
-
 export interface AdminSourceRow {
   id: string;
   name: string;
@@ -64,13 +45,11 @@ export interface AdminSourceRow {
   items_7d: number;
   selected_30d: number;
 }
-
 export interface AdminSources {
   page: number;
   rows: AdminSourceRow[];
   totals: { total: number; enabled: number; failing: number; degraded: number };
 }
-
 export interface AdminSource {
   id: string;
   name: string;
@@ -96,7 +75,6 @@ export interface AdminSource {
   created_at: Timestamp;
   updated_at: Timestamp;
 }
-
 export interface AdminSourceDetail {
   source: AdminSource;
   runs: Array<{
@@ -106,24 +84,16 @@ export interface AdminSourceDetail {
   items: Array<{ id: string; title: string; url: string; discovered_at: Timestamp; published_at: Timestamp | null; processing_state: string; selected: boolean | null; visibility: string | null; title_zh: string | null }>;
   stats: { total: number; last7d: number; selected: number };
   history: AdminAuditEntry[];
-  /** Progress of the re-derivation queued after the last change of licences, tier or participation. */
   republish: Record<string, unknown> | null;
 }
-
-/** Creating a source: refused as a duplicate of an existing one, or created. */
 export type AdminSourceCreated =
   | { created: false; duplicate: { id: string; name: string } }
   | { created: true; source: AdminSource };
-
-/** A fetch without storing: what a draft or an existing source would collect now. */
 export interface AdminSourcePreview {
   ms: number;
   count: number;
   items: Array<{ title: string; url: string; publishedAt: Timestamp | null; excerpt: string }>;
 }
-
-// Content and events
-
 export interface AdminContentRow {
   id: string;
   title: string;
@@ -135,12 +105,9 @@ export interface AdminContentRow {
   selected: boolean | null;
   score: number | null;
 }
-
 export interface AdminContentSearch {
   rows: AdminContentRow[];
 }
-
-/** The publications row of an item, as the publish step wrote it. */
 export interface AdminPublication {
   article_id: string;
   analysis_id: number | null;
@@ -176,15 +143,8 @@ export interface AdminPublication {
   fact_id: number | null;
   updated_at: Timestamp;
 }
-
-/** An item's whole chain: source → discoveries → revisions → judgements → publication → grouping → deliveries. */
 export interface AdminContentChain {
-  article: {
-    id: string; source_id: string; url: string; identity_key: string; title: string; author: string | null; language: string | null;
-    published_at: Timestamp | null; published_at_claim: string | null; discovered_at: Timestamp; timeline_at: Timestamp; backfill: boolean;
-    body_status: string; revision: number; processing_state: string; processing_error: string | null; grouped_at: Timestamp | null; body_chars: number | null;
-    source_name: string; source_kind: string; tier: string; participation_mode: string; site_fulltext: boolean; syndicate_fulltext: boolean;
-  };
+  article: { id: string; source_id: string; url: string; identity_key: string; title: string; author: string | null; language: string | null; published_at: Timestamp | null; published_at_claim: string | null; discovered_at: Timestamp; timeline_at: Timestamp; backfill: boolean; body_status: string; revision: number; processing_state: string; processing_error: string | null; grouped_at: Timestamp | null; body_chars: number | null; source_name: string; source_kind: string; tier: string; participation_mode: string; site_fulltext: boolean; syndicate_fulltext: boolean; };
   discoveries: Array<{ source_id: string; via: string; discovered_at: Timestamp }>;
   revisions: Array<{ revision: number; title: string; content_hash: string | null; created_at: Timestamp }>;
   analyses: Array<{
@@ -200,15 +160,11 @@ export interface AdminContentChain {
   deliveries: Array<{ target_key: string; dedupe_key: string; status: string; attempts: number; response: string | null; created_at: Timestamp; sent_at: Timestamp | null }>;
   history: AdminAuditEntry[];
 }
-
-// Feedback
-
 export interface AdminFeedbackRow {
   id: number;
   content: string;
   email: string | null;
   page_url: string | null;
-  /** local (viewable here until forwarded), feishu (in the internal chat), gone (could not be forwarded), or null. */
   screenshot: "local" | "feishu" | "gone" | null;
   source_hash: string;
   status: string;
@@ -220,16 +176,12 @@ export interface AdminFeedbackRow {
   banned: boolean;
   from_source: number;
 }
-
 export interface AdminFeedback {
   page: number;
   rows: AdminFeedbackRow[];
   counts: Record<string, number>;
   bans: Array<{ source_hash: string; reason: string | null; created_by: string | null; created_at: Timestamp }>;
 }
-
-// Runs
-
 export interface AdminReceiptIssue {
   id: number;
   service: string;
@@ -242,7 +194,6 @@ export interface AdminReceiptIssue {
   created_at: Timestamp;
   updated_at: Timestamp;
 }
-
 export interface AdminDeliveryIssue {
   id: number;
   target_key: string;
@@ -254,7 +205,6 @@ export interface AdminDeliveryIssue {
   created_at: Timestamp;
   updated_at: Timestamp;
 }
-
 export interface AdminRuns {
   checkedAt: Timestamp;
   processes: Array<{ role: string; pid: number; host: string; release: string; startedAt: Timestamp; at: Timestamp; alive: boolean }>;
@@ -262,11 +212,7 @@ export interface AdminRuns {
   timeline: Array<{ id: number; job: string; started_at: Timestamp; finished_at: Timestamp | null; status: string; error: string | null }>;
   queues: Array<{ name: string; state: string; n: number; oldest: Timestamp }>;
   failedJobs: Array<{ name: string; failed: number; last: Timestamp | null; last_output: string | null }>;
-  grouping: {
-    waiting: number;
-    needsAttention: number;
-    items: Array<{ articleId: string; title: string; since: Timestamp; failed: boolean; recovery: "automatic" | "receipt" | "manual"; receiptId: number | null; error: string | null }>;
-  };
+  grouping: { waiting: number; needsAttention: number; items: Array<{ articleId: string; title: string; since: Timestamp; failed: boolean; recovery: "automatic" | "receipt" | "manual"; receiptId: number | null; error: string | null }>; };
   lagging: Array<{
     id: string; name: string; kind: string; health: string; fail_count: number; last_ok_at: Timestamp | null; last_fetch_at: Timestamp | null;
     next_fetch_at: Timestamp | null; interval_minutes: number; last_error: string | null;
@@ -276,12 +222,8 @@ export interface AdminRuns {
   errors: Array<{ error: string; n: number; last: Timestamp; example: string }>;
   retrying: { count: number; next: Timestamp | null };
   ingest: Array<{ client: string; kind: string; status: string; error: string | null; summary: unknown; created_at: Timestamp }>;
-  /** Each module's part of the page, under its name (what its server module's admin.runs returns). */
   modules: Record<string, unknown>;
 }
-
-// Settings
-
 export interface AdminNotifyTarget {
   key: string;
   purpose: string;
@@ -294,7 +236,6 @@ export interface AdminNotifyTarget {
   deliveries_7d: number;
   last_sent_at: Timestamp | null;
 }
-
 export interface AdminBudget {
   service: string;
   per_minute: number;
@@ -305,15 +246,11 @@ export interface AdminBudget {
   used_day: number;
   used_hour: number;
 }
-
 export interface AdminSettings {
   contact: { wechatQr: string | null; feishuQr: string | null };
   targets: AdminNotifyTarget[];
   budgets: AdminBudget[];
 }
-
-// Models and evaluation
-
 export interface AdminModelUsage {
   purpose: string;
   model: string | null;
@@ -330,7 +267,6 @@ export interface AdminModelUsage {
   currency: string | null;
   estimate: { amount: number; currency: string } | null;
 }
-
 export interface AdminModels {
   days: number;
   capabilities: Array<{ key: string; label: string; env: string; defaultModel: string; vision: boolean; current: { model: string; source: "admin" | "env" | "default" }; usage: AdminModelUsage[] }>;
@@ -338,7 +274,6 @@ export interface AdminModels {
   history: Array<{ at: Timestamp; actor: string; subject: string; reason: string | null; before: { model: string; source: string } | null; after: { model: string; source: string } | null }>;
   benches: Array<{ id: string; label: string; sample_size: number; prompt_version: string | null; models: string[]; created_at: Timestamp }>;
 }
-
 export interface AdminSelectBenchRun {
   id: string;
   label: string;
@@ -349,11 +284,9 @@ export interface AdminSelectBenchRun {
   summary: Record<string, Record<string, number>>;
   created_at: Timestamp;
 }
-
 export interface AdminSelectBenchRuns {
   runs: Array<AdminSelectBenchRun & { imported_by: string | null; cases: number }>;
 }
-
 export interface AdminSelectBenchDecision {
   decision: "select" | "reject" | null;
   score: number | null;
@@ -363,9 +296,53 @@ export interface AdminSelectBenchDecision {
   error: string | null;
   receiptId: number | null;
 }
-
 export interface AdminSelectBenchCases {
   run: AdminSelectBenchRun;
   rows: Array<{ case_id: string; title: string; stratum: string | null; gold: "select" | "reject" | "either"; by_model: Record<string, AdminSelectBenchDecision> }>;
   strata: Array<{ stratum: string | null; n: number }>;
 }
+export interface AdminSourceHealthRow {
+  id: string;
+  name: string;
+  participation_mode: string;
+  created_at: Timestamp;
+  health: string;
+  fail_count: number;
+  last_ok_at: Timestamp | null;
+  last_error: string | null;
+  runs: number;
+  failed: number;
+  discoveries: number;
+  items: number;
+  undated: number;
+  repeated: number;
+  detail_failures: number;
+}
+export interface AdminOverdueSource {
+  id: string;
+  name: string;
+  mode: string;
+  intervalMinutes: number;
+  nextFetchAt: Timestamp | null;
+  lastFetchAt: Timestamp | null;
+  lastOkAt: Timestamp | null;
+  createdAt: Timestamp;
+  failCount: number;
+  lastError: string | null;
+  lateMs: number;
+}
+export interface AdminCollectionHealth {
+  now: Timestamp;
+  overview: { lastDiscoveredAt: Timestamp | null; discovered24h: number; processingNew: number; processingFailed: number; queueWaiting: number; heartbeatWorkerAt: Timestamp | null; };
+  groups: Array<{
+    mode: string;
+    name: string;
+    sources: AdminSourceHealthRow[];
+    failing: string[];
+    unstable: string[];
+    silent: string[];
+    quality: string[];
+    detailFailures: string[];
+  }>;
+  overdue: AdminOverdueSource[];
+}

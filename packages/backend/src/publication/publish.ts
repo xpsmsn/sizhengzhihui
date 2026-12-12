@@ -8,16 +8,16 @@ import { one, sql, type Tx } from "../db.ts";
 import { sha256, stableJson } from "../lib/ids.ts";
 import { collapseWhitespace } from "../lib/text.ts";
 import type { XPostData } from "../content/materials.ts";
-import { originalPostCopy } from "../content/posts.ts";
-import { itemUrl } from "./links.ts";
-import { pickRepresentative, REPRESENTATIVE_COLUMNS, type RepresentativeIdentity } from "./representative.ts";
+import { originalPostCopy } from "../content/materials.ts";
+import { itemUrl } from "./scope.ts";
+import { effectiveLicence } from "./scope.ts";
+import { pickRepresentative, REPRESENTATIVE_COLUMNS, type RepresentativeIdentity } from "./scope.ts";
 import { enqueue, QUEUES, shutdownSignal } from "../jobs/queue.ts";
 import { emit } from "../modules.ts";
 import {
   bodyModeOf, channelOf, displayTags, isIndexable, isPoolEligible, isSelectable, mayRedistribute, publicSourceName, type SourceFacts,
-} from "./rules.ts";
+} from "./scope.ts";
 import { latestCompositeCondition, ownFactEvidenceCondition } from "./scope.ts";
-
 interface ArticleRow {
   id: string;
   source_id: string;
@@ -30,13 +30,14 @@ interface ArticleRow {
   backfill: boolean;
   body_status: string;
   body_text: string | null;
+  body_licence: string | null;
+  body_licence_override: string | null;
   x_post: XPostData | null;
   x_article: { text?: string } | null;
   grouped_at: Date | null;
   grouping_status: "pending" | "complete" | "failed";
   selection_adds_value: boolean | null;
 }
-
 interface AnalysisRow {
   id: number;
   relevance: string | null;
@@ -49,12 +50,10 @@ interface AnalysisRow {
   score: number | null;
   selected: boolean | null;
 }
-
 interface OverrideRow {
   fields: Record<string, unknown>;
   visibility: string | null;
 }
-
 interface PublicationRow {
   article_id: string;
   source_id: string;
@@ -88,7 +87,6 @@ interface PublicationRow {
   seo_indexed_at: Date | null;
   seo_excluded_at: Date | null;
 }
-
 export interface V1ItemPayload {
   id: string;
   title: string;
@@ -104,56 +102,32 @@ export interface V1ItemPayload {
   reason: string | null;
   attribution: { name: string; url: string };
 }
-
 export interface PublishOptions {
   now?: Date;
-  /** Historical import: the item was already public, so it is released at its discovery time. */
   releasedAt?: Date | null;
 }
-
 export interface PublishResult {
   articleId: string;
   changed: boolean;
-  /** First prepared content or selection only adds to its detail; corrections also change what lists show. */
   changeKind: "detail" | "content";
   selected: boolean;
   visibility: string;
   ledger: "upsert" | "remove" | null;
-  /** Something that was public is now shown less (withdrawn, out of the pool or selection, full text revoked). */
   reduced: boolean;
 }
-
 function pickString(override: unknown, fallback: string | null): string | null {
   return typeof override === "string" && override.trim() !== "" ? override.trim() : fallback;
 }
-
 function round1(n: number | null): number | null {
   return n === null || n === undefined ? null : Math.round(Number(n) * 10) / 10;
 }
-
 export function v1Payload(p: {
   articleId: string; title: string; originalTitle: string | null; summary: string | null; sourceName: string; url: string;
   publishedAt: Date | null; discoveredAt: Date; category: string | null; score: number | null; selected: boolean; reason: string | null;
 }): V1ItemPayload {
   const aihot = itemUrl(p.articleId);
-  return {
-    id: p.articleId,
-    title: p.title,
-    originalTitle: p.originalTitle,
-    summary: p.summary,
-    source: { name: p.sourceName },
-    links: { aihot, original: p.url },
-    publishedAt: p.publishedAt ? p.publishedAt.toISOString() : null,
-    discoveredAt: p.discoveredAt.toISOString(),
-    category: toPublicApiCategory(p.category),
-    score: p.score === null ? null : Math.round(p.score),
-    selected: p.selected,
-    reason: p.selected ? p.reason : null,
-    attribution: { name: SITE.name, url: aihot },
-  };
+  return { id: p.articleId, title: p.title, originalTitle: p.originalTitle, summary: p.summary, source: { name: p.sourceName }, links: { aihot, original: p.url }, publishedAt: p.publishedAt ? p.publishedAt.toISOString() : null, discoveredAt: p.discoveredAt.toISOString(), category: toPublicApiCategory(p.category), score: p.score === null ? null : Math.round(p.score), selected: p.selected, reason: p.selected ? p.reason : null, attribution: { name: SITE.name, url: aihot }, };
 }
-
-/** Allocates the next ledger sequence under a transaction lock so sequence order equals commit order. */
 async function appendLedger(tx: Tx, articleId: string, op: "upsert" | "remove", payload: V1ItemPayload | null, now: Date): Promise<number> {
   await tx`SELECT pg_advisory_xact_lock(hashtext('selected_ledger'))`;
   const { next } = one(await tx<{ next: number }[]>`SELECT coalesce(max(seq), 0) + 1 AS next FROM selected_ledger`);
@@ -161,14 +135,6 @@ async function appendLedger(tx: Tx, articleId: string, op: "upsert" | "remove", 
            VALUES (${next}, ${articleId}, ${op}, ${now}, ${now}, ${payload ? tx.json(payload as never) : null})`;
   return next;
 }
-
-/**
- * The selected set of v1, RSS and the sync ledger holds one seat per fact: among the fact's selected
- * public reports, the representative (first-party, full text, higher score, earliest) takes it, and a
- * change of representative removes the old one and adds the new one.
- * The website folds the same reports into reading groups instead. An article outside any fact keeps
- * its own seat. Returns the ledger change of `self` when this settling made one.
- */
 async function settleSeats(tx: Tx, factId: number | null, self: string | null, now: Date): Promise<"upsert" | "remove" | null> {
   if (factId === null) {
     if (self) await tx`UPDATE publications SET seat = true WHERE article_id = ${self} AND NOT seat`;
@@ -190,8 +156,6 @@ async function settleSeats(tx: Tx, factId: number | null, self: string | null, n
   }
   return own;
 }
-
-/** Brings one article's place in the selected sync ledger in line with its publication. */
 async function syncLedger(tx: Tx, articleId: string, now: Date): Promise<"upsert" | "remove" | null> {
   const [p] = await tx<Array<{ selected: boolean; visibility: string; seat: boolean; title: string; original_title: string | null; summary: string | null;
     url: string; published_at: Date | null; discovered_at: Date; category: string | null; score: string | number | null; reason: string | null;
@@ -202,10 +166,7 @@ async function syncLedger(tx: Tx, articleId: string, now: Date): Promise<"upsert
   if (!p) return null;
   const [state] = await tx<{ in_set: boolean; payload_hash: string | null }[]>`SELECT in_set, payload_hash FROM selected_state WHERE article_id = ${articleId}`;
   if (p.selected && p.visibility === "public" && p.seat) {
-    const payload = v1Payload({
-      articleId, title: p.title, originalTitle: p.original_title, summary: p.summary, sourceName: p.source_name, url: p.url,
-      publishedAt: p.published_at, discoveredAt: p.discovered_at, category: p.category, score: p.score === null ? null : Number(p.score), selected: true, reason: p.reason,
-    });
+    const payload = v1Payload({ articleId, title: p.title, originalTitle: p.original_title, summary: p.summary, sourceName: p.source_name, url: p.url, publishedAt: p.published_at, discoveredAt: p.discovered_at, category: p.category, score: p.score === null ? null : Number(p.score), selected: true, reason: p.reason, });
     const payloadHash = sha256(stableJson(payload));
     if (state?.in_set && state.payload_hash === payloadHash) return null;
     const seq = await appendLedger(tx, articleId, "upsert", payload, now);
@@ -218,27 +179,23 @@ async function syncLedger(tx: Tx, articleId: string, now: Date): Promise<"upsert
   await tx`UPDATE selected_state SET in_set = false, payload_hash = NULL, last_seq = ${seq} WHERE article_id = ${articleId}`;
   return "remove";
 }
-
 export async function publishArticle(articleId: string, options: PublishOptions = {}): Promise<PublishResult | null> {
   return sql.begin(async (tx) => {
     await tx`SELECT 1 FROM articles WHERE id = ${articleId} FOR UPDATE`;
     const [previous] = await tx<{ story_id: number | null }[]>`SELECT story_id FROM publications WHERE article_id = ${articleId}`;
     const result = await publishArticleTx(tx, articleId, options);
-    // Body and translation writes announce their own changes; an unchanged projection needs no purge.
     if (previous && result?.changed) await emit("articleChanged", {
       id: articleId, reason: "republication", kind: result.changeKind, reduced: result.reduced, previousStoryIds: previous.story_id === null ? [] : [previous.story_id],
     }, tx);
     return result;
   });
 }
-
 export async function publishArticleTx(tx: Tx, articleId: string, options: PublishOptions = {}): Promise<PublishResult | null> {
   const [article] = await tx<ArticleRow[]>`
     SELECT id, source_id, url, title, language, published_at, discovered_at, timeline_at, backfill, body_status,
-           body_text, x_post, x_article, grouped_at, grouping_status, selection_adds_value
+           body_text, body_licence, body_licence_override, x_post, x_article, grouped_at, grouping_status, selection_adds_value
     FROM articles WHERE id = ${articleId} FOR UPDATE`;
   if (!article) return null;
-  // Explicit imports carry an already-public editorial decision, not a new pending judgement.
   if (options.releasedAt && article.grouping_status === "pending") {
     await tx`UPDATE articles SET grouping_status = 'complete', grouped_at = coalesce(grouped_at, ${options.releasedAt}) WHERE id = ${articleId}`;
     article.grouping_status = "complete";
@@ -256,19 +213,12 @@ export async function publishArticleTx(tx: Tx, articleId: string, options: Publi
     WHERE fa.article_id = ${articleId} AND NOT ${latestCompositeCondition(sql`${articleId}`)} AND fa.role IN ('primary', 'report') AND (s.id IS NULL OR s.merged_into IS NULL)
     ORDER BY (fa.role = 'primary') DESC, fa.created_at LIMIT 1`;
   const [previous] = await tx<PublicationRow[]>`SELECT * FROM publications WHERE article_id = ${articleId}`;
-  // The seats of this article's facts (before and after) are settled in this transaction: take the
-  // facts' locks first, in a fixed order, so two reports of one fact never settle it at once.
   const seatFacts = [...new Set([previous?.fact_id, membership?.fact_id].filter((x): x is number => typeof x === "number"))].sort((a, b) => a - b);
   for (const fact of seatFacts) await tx`SELECT pg_advisory_xact_lock(hashtext(${`seat:${fact}`}))`;
-  // Reports wait for in-flight publication transactions before taking their candidate snapshot.
-  // Stamp releases after all lock waits, which can cross an edition's cutoff.
   await tx`SELECT pg_advisory_xact_lock_shared(hashtext('report_candidates'))`;
   const now = options.now ?? new Date();
-
   const f = override?.fields ?? {};
   const isChineseTitle = article.language === "zh" || /[一-鿿]/.test(article.title);
-  // An X post carries its Chinese in the summary and translation; without a Chinese title its own
-  // text is the title, where an article would still be a half-finished card.
   const zhTitle = analysis?.title_zh?.trim() ? analysis.title_zh : null;
   const original = originalPostCopy(article.x_post, article.url, article.x_article);
   const title = pickString(f.title, original?.title ?? zhTitle ?? (isChineseTitle || article.x_post ? collapseWhitespace(article.title) : null));
@@ -278,39 +228,25 @@ export async function publishArticleTx(tx: Tx, articleId: string, options: Publi
   const score = typeof f.score === "number" ? f.score : analysis?.score ?? null;
   const relevance = typeof f.relevance === "string" ? (f.relevance as string) : analysis?.relevance ?? null;
   const judgedSelected = typeof f.selected === "boolean" ? (f.selected as boolean) : analysis?.selected ?? null;
-  // Material from an isolated source reaches no public surface at all: not even a detail page.
   const visibility = source.participation_mode === "isolated" ? "withdrawn" : (override?.visibility ?? "public");
-
-  // An undated archive has a readable detail page, but its discovery is not a news timestamp.
-  // Explicit imports can retain an editorial decision already published elsewhere.
   const eligible = isPoolEligible({ participationMode: source.participation_mode, relevance, title, summary, originalPost: !!original })
     && (!article.backfill || article.published_at !== null || !!options.releasedAt);
   const selectionCandidate = isSelectable(eligible, judgedSelected, source.tier);
-  // Scoring nominates a report; a completed identity/value decision admits it to selection.
-  // A historical import already has its public decision. Preserve that confirmed state on rebuild.
   const selected = selectionCandidate && article.grouping_status === "complete"
     && (f.selected === true || article.selection_adds_value !== false);
   const reason = selected ? pickString(f.reason, original ? null : analysis?.reason_zh ?? null) : null;
   const hasXPost = !!article.x_post;
   const channel = channelOf(source.kind, hasXPost);
   const hasBody = !!article.body_text || !!article.x_post?.text || !!article.x_post?.media?.length || !!article.x_post?.quoted?.text;
-  const bodyMode = bodyModeOf(source, article.body_status, hasBody);
+  const bodyMode = bodyModeOf(source, article.body_status, hasBody, effectiveLicence(article.body_licence, article.body_licence_override));
   const syndicate = mayRedistribute(source, bodyMode);
   const originalTitle = isChineseTitle && title === collapseWhitespace(article.title) ? null : collapseWhitespace(article.title);
-
-  // Waiting candidates are readable in the pool, with no selected seat, sync entry or push.
-  // Completion stamps the actual release after lock waits, including across report cutoffs.
   const selectedReadyAt = previous?.selected_ready_at ?? (selectionCandidate ? options.releasedAt ?? now : null);
   const visibleAfter = selected ? (previous?.selected && previous.visible_after ? previous.visible_after : options.releasedAt ?? now) : null;
-
-  const indexable = isIndexable({
-    visibility, sourceMode: source.participation_mode, hasSummary: !!summary, selected, seoIndexedAt: previous?.seo_indexed_at ?? null, seoExcludedAt: previous?.seo_excluded_at ?? null,
-  });
+  const indexable = isIndexable({ visibility, sourceMode: source.participation_mode, hasSummary: !!summary, selected, seoIndexedAt: previous?.seo_indexed_at ?? null, seoExcludedAt: previous?.seo_excluded_at ?? null, });
   const searchText = collapseWhitespace(
     [title, originalTitle, summary, publicSourceName(source.name), ...displayTags(tags), ...(analysis?.subjects ?? [])].filter(Boolean).join(" "),
   ).toLowerCase();
-
-  // A selected item sits at its reading group's anchor: the earliest public pool member of its fact.
   let sortAt: Date = article.timeline_at;
   if (selected && membership?.fact_id) {
     const [anchor] = await tx<{ t: Date | null }[]>`
@@ -318,14 +254,7 @@ export async function publishArticleTx(tx: Tx, articleId: string, options: Publi
       WHERE fact_id = ${membership.fact_id} AND eligible AND visibility = 'public' AND article_id <> ${articleId}`;
     if (anchor?.t && anchor.t < sortAt) sortAt = anchor.t;
   }
-
-  const next = {
-    source_id: source.id, first_party: source.tier === "T1",
-    visibility, eligible, selected, selection_candidate: selectionCandidate, title: title ?? collapseWhitespace(article.title), original_title: originalTitle, summary, reason,
-    category, tags, score: round1(score), body_mode: bodyMode, story_id: membership?.story_id ?? null, fact_id: membership?.fact_id ?? null,
-    indexable, url: article.url, channel, syndicate, published_at: article.published_at, discovered_at: article.discovered_at,
-    timeline_at: article.timeline_at, backfill: article.backfill, sort_at: sortAt, visible_after: visibleAfter,
-  };
+  const next = { source_id: source.id, first_party: source.tier === "T1", visibility, eligible, selected, selection_candidate: selectionCandidate, title: title ?? collapseWhitespace(article.title), original_title: originalTitle, summary, reason, category, tags, score: round1(score), body_mode: bodyMode, story_id: membership?.story_id ?? null, fact_id: membership?.fact_id ?? null, indexable, url: article.url, channel, syndicate, published_at: article.published_at, discovered_at: article.discovered_at, timeline_at: article.timeline_at, backfill: article.backfill, sort_at: sortAt, visible_after: visibleAfter, };
   const before = previous ? { ...previous, tags: [...previous.tags].sort(), score: previous.score === null ? null : Number(previous.score) } : null;
   const after = { ...next, tags: [...next.tags].sort() };
   const changedFields = (Object.keys(after) as Array<keyof typeof after>).filter((key) => !before || stableJson(after[key]) !== stableJson(before[key]));
@@ -340,15 +269,12 @@ export async function publishArticleTx(tx: Tx, articleId: string, options: Publi
     && (previous.story_id === null || previous.story_id === next.story_id)
     && (previous.fact_id === null || previous.fact_id === next.fact_id)
     && changedFields.every((key) => firstAnalysisFields.has(key));
-  // A first event link is new metadata, like the first judgement or selection: a detail change.
-  // Established identities and corrected text change what lists show.
   const firstIdentity = previous && !previous.selected && previous.fact_id === null && previous.story_id === null
     && previous.visibility === "public" && visibility === "public" && eligible && next.story_id !== null
     && changedFields.every((key) => admissionFields.has(key));
   const initial = (admission || firstAnalysis || firstIdentity) && !(await tx`SELECT 1 FROM selected_state WHERE article_id = ${articleId}`).length;
   const changeKind = initial ? "detail" : "content";
   const revision = previous ? previous.revision + (changed ? 1 : 0) : 1;
-
   await tx`
     INSERT INTO publications (article_id, analysis_id, revision, visibility, eligible, selected, selection_candidate, title, original_title, summary,
       reason, category, tags, score, source_id, channel, first_party, url, published_at, discovered_at, timeline_at, backfill,
@@ -383,8 +309,6 @@ export async function publishArticleTx(tx: Tx, articleId: string, options: Publi
         EXCLUDED.selected_ready_at, EXCLUDED.visible_after, EXCLUDED.body_mode, EXCLUDED.syndicate,
         EXCLUDED.indexable, EXCLUDED.story_id, EXCLUDED.fact_id, EXCLUDED.search_text,
         EXCLUDED.sort_at)`;
-
-  // The pool search row follows eligibility; its body part only covers full text the site may show.
   if (eligible) {
     const body = bodyMode === "full" ? (article.body_text ?? "").slice(0, 12000).toLowerCase() : "";
     await tx`INSERT INTO pool_search (article_id, direct, body) VALUES (${articleId}, ${searchText}, ${body})
@@ -393,20 +317,13 @@ export async function publishArticleTx(tx: Tx, articleId: string, options: Publi
   } else {
     await tx`DELETE FROM pool_search WHERE article_id = ${articleId}`;
   }
-
-  // Content-group push: once, for an item that arrives live and becomes selected (never for imports,
-  // backfill or stale-on-discovery material).
   if (selected && !previous?.selected && !options.releasedAt && !article.backfill && visibility === "public") {
     await enqueue(QUEUES.notifySelected, { articleId }, { singletonKey: `selected:${articleId}`, startAfter: new Date(now.getTime() + 5_000) }, tx);
-    // Prepare its images alongside the newly confirmed selection.
     await enqueue(QUEUES.prepareMedia, { articleId }, { singletonKey: `media:${articleId}` }, tx);
   }
-
-  // Seats of the fact this article reports (and of the one it left), then its place in the sync ledger.
   let ledger = await settleSeats(tx, membership?.fact_id ?? null, articleId, now);
   if (previous?.fact_id && previous.fact_id !== membership?.fact_id) await settleSeats(tx, previous.fact_id, null, now);
   ledger = (await syncLedger(tx, articleId, now)) ?? ledger;
-
   const wasPublic = !!previous && previous.visibility !== "withdrawn" && previous.eligible;
   const reduced =
     wasPublic &&
@@ -416,21 +333,11 @@ export async function publishArticleTx(tx: Tx, articleId: string, options: Publi
       (previous!.body_mode === "full" && bodyMode !== "full"));
   return { articleId, changed, changeKind, selected, visibility, ledger, reduced };
 }
-
-/**
- * An editor's search-index decision: marking indexes the page; unmarking excludes it, so a
- * selected page is not indexed again automatically. The decision and projection commit with the audit.
- */
 export async function setSeoDecision(tx: Tx, articleId: string, indexed: boolean): Promise<PublishResult | null> {
   await tx`UPDATE publications SET seo_indexed_at = CASE WHEN ${indexed} THEN coalesce(seo_indexed_at, now()) ELSE NULL END,
               seo_excluded_at = CASE WHEN ${indexed} THEN NULL ELSE now() END WHERE article_id = ${articleId}`;
   return publishArticleTx(tx, articleId);
 }
-
-/**
- * Re-derives every published article of one source (after its participation, licences, tier or name
- * changed) without calling models. Runs in the worker; progress goes to the callback.
- */
 export async function republishSource(sourceId: string, onProgress?: (done: number, total: number) => Promise<void>): Promise<{ total: number; changed: number; reduced: number }> {
   const { total } = one(await sql<{ total: number }[]>`SELECT count(*)::int AS total FROM publications WHERE source_id = ${sourceId}`);
   let after = "";
@@ -442,9 +349,7 @@ export async function republishSource(sourceId: string, onProgress?: (done: numb
       SELECT article_id FROM publications WHERE source_id = ${sourceId} AND article_id > ${after} ORDER BY article_id LIMIT 500`;
     if (batch.length === 0) break;
     for (const { article_id } of batch) {
-      // Stopping mid-way is safe: the job is retried after the restart and re-derives from the start.
       if (shutdownSignal.signal.aborted) throw new Error("worker is stopping; republish resumes after restart");
-      // The source job refreshes all its exits once when the batch is complete.
       const r = await sql.begin(tx => publishArticleTx(tx, article_id));
       if (r?.changed) changed += 1;
       if (r?.reduced) reduced += 1;
@@ -454,4 +359,4 @@ export async function republishSource(sourceId: string, onProgress?: (done: numb
     await onProgress?.(done, total);
   }
   return { total, changed, reduced };
-}
+}

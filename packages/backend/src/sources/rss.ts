@@ -2,28 +2,15 @@
 // RSS 2.0 / Atom / RDF feeds.
 import { XMLParser } from "fast-xml-parser";
 import { fetchListing } from "./listing-fetch.ts";
-import { articleUtcOffset, parseFeedDate } from "./dates.ts";
+import { articleUtcOffset, parseFeedDate, readFeedDate } from "./dates.ts";
 import { collapseWhitespace, escapeXml, stripTags } from "../lib/text.ts";
 import { sanitizeBody } from "../content/sanitize.ts";
 import { identityKeyFor } from "../content/materials.ts";
 import { sha256, stableJson } from "../lib/ids.ts";
 import { normalizeUrl } from "../lib/url.ts";
-import { isVideoPageUrl } from "../lib/video-url.ts";
+import { isVideoPageUrl } from "../lib/text.ts";
 import { FetchError, type Candidate, type SourceRow } from "./types.ts";
-
-const parser = new XMLParser({
-  ignoreAttributes: false,
-  attributeNamePrefix: "@",
-  textNodeName: "#text",
-  cdataPropName: "#cdata",
-  processEntities: true,
-  htmlEntities: true,
-  trimValues: true,
-  // XHTML is mixed content: keep its markup and text order for stripTags/sanitizeBody below.
-  // Only XHTML stops parsing; escaped HTML and CDATA retain their existing entity handling.
-  stopNodes: ["feed.entry.title[type=xhtml]", "feed.entry.summary[type=xhtml]", "feed.entry.content[type=xhtml]"],
-});
-
+const parser = new XMLParser({ ignoreAttributes: false, attributeNamePrefix: "@", textNodeName: "#text", cdataPropName: "#cdata", processEntities: true, htmlEntities: true, trimValues: true, stopNodes: ["feed.entry.title[type=xhtml]", "feed.entry.summary[type=xhtml]", "feed.entry.content[type=xhtml]"], });
 function text(v: unknown): string {
   if (v === null || v === undefined) return "";
   if (typeof v === "string" || typeof v === "number") return String(v);
@@ -35,19 +22,14 @@ function text(v: unknown): string {
   }
   return "";
 }
-
-/** Atom defaults to text: XML entities have already been decoded, and literal markup is not HTML. */
 function atomPlainText(v: unknown): string | null {
   const type = v && typeof v === "object" ? (v as Record<string, unknown>)["@type"] : undefined;
   return type === undefined || type === "text" ? text(v) : null;
 }
-
 function arr<T>(v: T | T[] | undefined | null): T[] {
   if (v === undefined || v === null) return [];
   return Array.isArray(v) ? v : [v];
 }
-
-/** Media RSS descriptions describe the video; even a long description is not a transcript. */
 function mediaDescription(entry: Record<string, any>): string | null {
   const groups = arr<Record<string, any>>(entry["media:group"]);
   const containers = [...groups.flatMap(group => arr<Record<string, any>>(group["media:content"])), ...arr<Record<string, any>>(entry["media:content"]), ...groups, entry];
@@ -59,7 +41,6 @@ function mediaDescription(entry: Record<string, any>): string | null {
   }
   return null;
 }
-
 function atomLink(links: unknown, base: string): string {
   const list = arr(links as Record<string, string> | Array<Record<string, string>>);
   const alt = list.find((l) => typeof l === "object" && (!l["@rel"] || l["@rel"] === "alternate"));
@@ -69,25 +50,17 @@ function atomLink(links: unknown, base: string): string {
   const linkBase = typeof link === "object" ? new URL(link["@xml:base"] ?? "", base).toString() : base;
   return new URL(href, linkBase).toString();
 }
-
 function imagesFrom(html: string, base: string): Array<{ kind: "image"; url: string }> {
   const out: Array<{ kind: "image"; url: string }> = [];
   for (const m of html.matchAll(/<img\b[^>]*\bsrc="([^"]+)"/gi)) {
     try {
       out.push({ kind: "image", url: new URL(m[1]!, base).toString() });
     } catch {
-      // ignore bad urls
     }
     if (out.length >= 6) break;
   }
   return out;
 }
-
-/**
- * Feed text of an editorial source that only teases the article: short and ending in a "read more"
- * mark (The Verge's "Read the full story at The Verge."). Treated as a summary, so extraction fetches
- * the page before the article is judged.
- */
 const TEASER_BELOW = 1200;
 const TEASER_MARKS = [
   /\bappeared first on\b/i,
@@ -97,18 +70,10 @@ const TEASER_MARKS = [
   /…\s*$/,
   /\[\s*(?:…|\.\.\.)\s*\]\s*$/,
 ];
-
 export function isTeaser(text: string): boolean {
   const t = text.trim();
   return t.length < TEASER_BELOW && TEASER_MARKS.some((m) => m.test(t));
 }
-
-/**
- * The body and excerpt of a feed entry: its text when it is the article, else no body (a summary, or
- * a teaser that stands in as the excerpt when the entry has none) until extraction reads the entry's
- * page; an entry without a page has none. A short text is taken for a summary, unless the source
- * declares its summary to be the body.
- */
 function feedText(bodyHtml: string | null, summaryText: string | null, source: SourceRow, hasPage = true, plainBody: string | null = null): Pick<Candidate, "excerpt" | "bodyHtml" | "bodyText" | "bodyStatus"> {
   const bodyText = bodyHtml ? collapseWhitespace(plainBody ?? stripTags(bodyHtml)) : null;
   const teaser = !!bodyText && source.participation_mode === "editorial" && isTeaser(bodyText);
@@ -117,39 +82,30 @@ function feedText(bodyHtml: string | null, summaryText: string | null, source: S
     ? { excerpt, bodyHtml, bodyText, bodyStatus: "ok" }
     : { excerpt, bodyHtml: null, bodyText: null, bodyStatus: hasPage ? "pending" : "none" };
 }
-
 interface RssValidator {
   configHash: string;
   responseUrl: string;
   etag: string | null;
   lastModified: string | null;
 }
-
 export interface RssRead {
   candidates: Candidate[];
   validator: RssValidator;
   notModified: boolean;
 }
-
 export async function fetchRss(source: SourceRow, opts: { force?: boolean } = {}): Promise<RssRead> {
   const url = String(source.config.feedUrl ?? "");
   if (!url) throw new FetchError("feedUrl missing");
-  // Config changes can alter parsing/filtering even when the upstream bytes did not change.
   const configHash = sha256(stableJson(source.config));
   const previous = !opts.force && source.cursor?.rss?.configHash === configHash ? source.cursor.rss as RssValidator : null;
   const headers: Record<string, string> = { accept: "application/rss+xml, application/atom+xml, application/xml;q=0.9, */*;q=0.8" };
   if (previous?.etag) headers["if-none-match"] = previous.etag;
   if (previous?.lastModified) headers["if-modified-since"] = previous.lastModified;
   let res = await fetchListing(url, { headers, timeoutMs: 25_000 });
-  // A redirect may have changed destinations, whose ETag namespace is unrelated to the old one.
   if (res.status === 304 && previous && res.url !== previous.responseUrl) {
     res = await fetchListing(url, { headers: { accept: headers.accept! }, timeoutMs: 25_000 });
   }
-  const validator: RssValidator = {
-    configHash, responseUrl: res.url,
-    etag: res.headers.get("etag") ?? (res.status === 304 ? previous?.etag ?? null : null),
-    lastModified: res.headers.get("last-modified") ?? (res.status === 304 ? previous?.lastModified ?? null : null),
-  };
+  const validator: RssValidator = { configHash, responseUrl: res.url, etag: res.headers.get("etag") ?? (res.status === 304 ? previous?.etag ?? null : null), lastModified: res.headers.get("last-modified") ?? (res.status === 304 ? previous?.lastModified ?? null : null), };
   if (res.status === 304 && previous && (previous.etag || previous.lastModified) && res.url === previous.responseUrl) {
     return { candidates: [], validator, notModified: true };
   }
@@ -162,7 +118,6 @@ export async function fetchRss(source: SourceRow, opts: { force?: boolean } = {}
   }
   const summaryIsBody = source.config.summaryIsBody === true;
   const out: Candidate[] = [];
-
   const channel = doc.rss?.channel ?? doc["rdf:RDF"];
   if (channel) {
     const items = arr(doc.rss?.channel?.item ?? doc["rdf:RDF"]?.item);
@@ -170,8 +125,6 @@ export async function fetchRss(source: SourceRow, opts: { force?: boolean } = {}
       const guid = text(it.guid);
       const page = text(it.link) || (normalizeUrl(guid) ? guid : "");
       const enclosures = arr(it.enclosure as Record<string, string> | Array<Record<string, string>>);
-      // An episode with no page (no <link>, a guid that is no address) links to its audio or video file,
-      // which a browser plays. Its identity stays the one its guid gives, and it has no page to read a body from.
       const mediaFile = !page && guid ? enclosures.find((e) => /^(audio|video)\//.test(e?.["@type"] ?? ""))?.["@url"] ?? "" : "";
       const link = page || mediaFile || guid;
       const title = collapseWhitespace(stripTags(text(it.title)));
@@ -192,8 +145,7 @@ export async function fetchRss(source: SourceRow, opts: { force?: boolean } = {}
         ...(mediaFile ? { identityKey: identityKeyFor({ sourceId: source.id, url: guid, title, via: "fetch" }) } : {}),
         title,
         author: text(it["dc:creator"]) || text(it.author) || null,
-        // The feed's own publication time: zoneless prints read in the source's offset, never the server's.
-        publishedAt: parseFeedDate(text(it.pubDate) || text(it["dc:date"]) || text(it.published), articleUtcOffset(source.config)),
+        ...readFeedDate(text(it.pubDate) || text(it["dc:date"]) || text(it.published), articleUtcOffset(source.config)),
         ...feedText(bodyHtml, description ? stripTags(description) : null, source, !mediaFile && !video),
         ...(videoExcerpt ? { excerpt: videoExcerpt } : {}),
         media: media.slice(0, 6),
@@ -203,10 +155,8 @@ export async function fetchRss(source: SourceRow, opts: { force?: boolean } = {}
     }
     return { candidates: out, validator, notModified: false };
   }
-
   const feed = doc.feed;
   if (feed) {
-    // XML Base is inherited; redirects determine the document's base, not the configured URL.
     const feedBase = new URL(feed["@xml:base"] ?? "", res.url).toString();
     for (const e of arr(feed.entry)) {
       const entryBase = new URL(e["@xml:base"] ?? "", feedBase).toString();
@@ -224,7 +174,7 @@ export async function fetchRss(source: SourceRow, opts: { force?: boolean } = {}
         url: entryUrl,
         title,
         author: text(arr(e.author)[0]?.name) || null,
-        publishedAt: parseFeedDate(text(e.published) || text(e.updated), articleUtcOffset(source.config)),
+        ...readFeedDate(text(e.published) || text(e.updated), articleUtcOffset(source.config)),
         sourceUpdatedAt: parseFeedDate(text(e.updated), articleUtcOffset(source.config)),
         ...feedText(bodyHtml, summary, source, !video, plainBody),
         ...(videoExcerpt ? { excerpt: videoExcerpt } : {}),
@@ -236,4 +186,4 @@ export async function fetchRss(source: SourceRow, opts: { force?: boolean } = {}
     return { candidates: out, validator, notModified: false };
   }
   throw new FetchError("not an RSS/Atom document");
-}
+}

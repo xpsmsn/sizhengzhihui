@@ -8,21 +8,17 @@ import { PRESETS } from "@aihot/site/models";
 import { config, credential } from "../config.ts";
 import { sha256 } from "../lib/ids.ts";
 import { assertAccepted, paidRequest, ProviderRejectedError, rejectReceivedResponse } from "./receipts.ts";
-
 export interface ModelSpec {
   key: string;
   service: string;
   model: string;
   baseUrlEnv: string;
   apiKeyEnv: string;
-  /** Extra request fields, e.g. switching reasoning off for short structured tasks. */
   extra?: Record<string, unknown>;
-  /** Output tokens added to every call's own limit for a reasoning model, which reasons before it answers. */
   reasoningTokens?: number;
   jsonMode: boolean;
   vision?: boolean;
 }
-
 function extraFromEnv(value: string | undefined): Record<string, unknown> | undefined {
   if (!value) return undefined;
   try {
@@ -31,29 +27,16 @@ function extraFromEnv(value: string | undefined): Record<string, unknown> | unde
     throw new Error("LLM_EXTRA_JSON must be a JSON object, e.g. {\"enable_thinking\": false}");
   }
 }
-
 function reasoningTokensFromEnv(value: string | undefined): number | undefined {
   if (!value) return undefined;
   if (!/^\d+$/.test(value)) throw new Error("LLM_REASONING_TOKENS must be a non-negative integer, e.g. 4000");
   return Number(value);
 }
-
 export const MODELS: Record<string, ModelSpec> = {
-  // Read from the environment at call time.
-  default: {
-    key: "default", service: "llm", baseUrlEnv: "LLM_BASE_URL", apiKeyEnv: "LLM_API_KEY",
-    get model() { return process.env.LLM_MODEL ?? ""; },
-    get extra() { return extraFromEnv(process.env.LLM_EXTRA_JSON); },
-    get reasoningTokens() { return reasoningTokensFromEnv(process.env.LLM_REASONING_TOKENS); },
-    get jsonMode() { return process.env.LLM_JSON_MODE !== "false"; },
-    get vision() { return process.env.LLM_VISION === "true"; },
-  },
-  // The pack's named presets, each with its own address and key.
+  default: { key: "default", service: "llm", baseUrlEnv: "LLM_BASE_URL", apiKeyEnv: "LLM_API_KEY", get model() { return process.env.LLM_MODEL ?? ""; }, get extra() { return extraFromEnv(process.env.LLM_EXTRA_JSON); }, get reasoningTokens() { return reasoningTokensFromEnv(process.env.LLM_REASONING_TOKENS); }, get jsonMode() { return process.env.LLM_JSON_MODE !== "false"; }, get vision() { return process.env.LLM_VISION === "true"; }, },
   ...Object.fromEntries(Object.entries(PRESETS).map(([key, preset]) => [key, { key, ...preset }])),
 };
-
 export type ContentPart = { type: "text"; text: string } | { type: "image_url"; image_url: { url: string } };
-
 export interface ChatJsonOptions<S extends z.ZodType> {
   model: string;
   purpose: string;
@@ -66,24 +49,17 @@ export interface ChatJsonOptions<S extends z.ZodType> {
   maxTokens?: number;
   attemptTag?: string;
   timeoutMs?: number;
-  /** false: the model answers in its own text format (no JSON mode); `parse` turns it into the schema's input. */
   json?: boolean;
   parse?: (content: string) => unknown;
 }
-
 export interface ChatJsonResult<T> {
   data: T;
   receiptId: number;
   reused: boolean;
   model: string;
   usage: Record<string, unknown> | null;
-  /**
-   * Provider 的 finish_reason。"length" 表示输出撞上 max_tokens 被切断，是一份半成品：即便侥幸解析成 JSON，
-   * 后面的字段也是整段缺失的，调用方应退回重试，而不是当成正常结果存下来。
-   */
   finishReason: string | null;
 }
-
 export class ModelOutputError extends Error {
   readonly receiptId: number | null;
   constructor(message: string, receiptId: number | null = null) {
@@ -91,7 +67,6 @@ export class ModelOutputError extends Error {
     this.receiptId = receiptId;
   }
 }
-
 function extractJson(text: string): unknown {
   let t = text.trim();
   const fence = /^```(?:json)?\s*([\s\S]*?)\s*```$/i.exec(t);
@@ -106,8 +81,6 @@ function extractJson(text: string): unknown {
     return JSON.parse(escapeControlCharsInStrings(body));
   }
 }
-
-/** Models sometimes emit raw newlines or tabs inside JSON strings (multi-line posts); escape only those. */
 export function escapeControlCharsInStrings(json: string): string {
   let out = "";
   let inString = false;
@@ -126,12 +99,10 @@ export function escapeControlCharsInStrings(json: string): string {
   }
   return out;
 }
-
 function isConnectFailure(error: unknown): boolean {
   const code = (error as { cause?: { code?: string } })?.cause?.code ?? (error as { code?: string })?.code;
   return ["ECONNREFUSED", "ENOTFOUND", "EAI_AGAIN", "UND_ERR_CONNECT_TIMEOUT", "CERT_HAS_EXPIRED"].includes(code ?? "");
 }
-
 export async function chatJson<S extends z.ZodType>(opts: ChatJsonOptions<S>): Promise<ChatJsonResult<z.infer<S>>> {
   const spec = MODELS[opts.model];
   if (!spec) throw new Error(`Unknown model ${opts.model}`);
@@ -139,16 +110,13 @@ export async function chatJson<S extends z.ZodType>(opts: ChatJsonOptions<S>): P
   const baseUrl = credential("models", spec.baseUrlEnv);
   const apiKey = credential("models", spec.apiKeyEnv);
   if (!baseUrl || !apiKey || !spec.model) throw new Error(`Model ${opts.model} is not configured (${spec.baseUrlEnv}, ${spec.apiKeyEnv}${spec.key === "default" ? ", LLM_MODEL" : ""})`);
-
   const temperature = opts.temperature ?? 0.2;
   const maxTokens = Math.max(opts.maxTokens ?? 1500, 512) + (spec.reasoningTokens ?? 0);
   const userText = typeof opts.user === "string" ? opts.user : JSON.stringify(opts.user);
   const body: Record<string, unknown> = {
     model: spec.model,
     messages: [
-      // A prompt given as one user message (the title/summary prompts) has no system message.
       ...(opts.system ? [{ role: "system", content: opts.system }] : []),
-      // Multimodal parts go through as parts; plain objects are sent as JSON text.
       { role: "user", content: typeof opts.user === "string" || Array.isArray(opts.user) ? opts.user : userText },
     ],
     temperature,
@@ -156,17 +124,8 @@ export async function chatJson<S extends z.ZodType>(opts: ChatJsonOptions<S>): P
     ...(spec.jsonMode && opts.json !== false ? { response_format: { type: "json_object" } } : {}),
     ...(spec.extra ?? {}),
   };
-
   const receipt = await paidRequest(
-    {
-      service: spec.service,
-      model: spec.model,
-      purpose: opts.purpose,
-      subject: opts.subject,
-      identity: { model: spec.model, promptVersion: opts.promptVersion, system: sha256(opts.system), user: sha256(userText), temperature, maxTokens, extra: spec.extra ?? null },
-      requestSummary: { promptVersion: opts.promptVersion, systemHash: sha256(opts.system), userHash: sha256(userText), userChars: userText.length, temperature, maxTokens },
-      attemptTag: opts.attemptTag,
-    },
+    { service: spec.service, model: spec.model, purpose: opts.purpose, subject: opts.subject, identity: { model: spec.model, promptVersion: opts.promptVersion, system: sha256(opts.system), user: sha256(userText), temperature, maxTokens, extra: spec.extra ?? null }, requestSummary: { promptVersion: opts.promptVersion, systemHash: sha256(opts.system), userHash: sha256(userText), userChars: userText.length, temperature, maxTokens }, attemptTag: opts.attemptTag, },
     async () => {
       const started = Date.now();
       let res: Response;
@@ -191,23 +150,15 @@ export async function chatJson<S extends z.ZodType>(opts: ChatJsonOptions<S>): P
         json = { unparsable: text.slice(0, 20000) };
       }
       const usage = (json.usage as Record<string, unknown> | undefined) ?? null;
-      return {
-        response: { ...json, _latencyMs: Date.now() - started },
-        requestId: (json.id as string | undefined) ?? res.headers.get("x-request-id"),
-        usage,
-        cost: null,
-      };
+      return { response: { ...json, _latencyMs: Date.now() - started }, requestId: (json.id as string | undefined) ?? res.headers.get("x-request-id"), usage, cost: null, };
     },
   );
-
   const response = receipt.response as { choices?: Array<{ message?: { content?: string }; finish_reason?: string }>; usage?: Record<string, unknown> };
   const content = response.choices?.[0]?.message?.content ?? "";
   let parsed: z.infer<S>;
   try {
     parsed = opts.schema.parse(opts.parse ? opts.parse(content) : extractJson(content));
   } catch (error) {
-    // Unusable output: record it and let a later attempt pay for a fresh answer. A reasoning model that
-    // reasoned up to the output limit leaves an empty or cut-off answer; say so, and where to give it room.
     const detail = response.choices?.[0]?.finish_reason === "length"
       ? `output token limit reached (finish_reason=length): a reasoning model may have spent it reasoning; give it room with ${spec.key === "default" ? "LLM_REASONING_TOKENS" : `reasoningTokens on preset ${spec.key}`}. ${String(error)}`
       : String(error);
@@ -215,4 +166,4 @@ export async function chatJson<S extends z.ZodType>(opts: ChatJsonOptions<S>): P
     throw new ModelOutputError(`Model ${opts.model} returned unusable output for ${opts.subject}: ${detail.slice(0, 300)}`, receipt.receiptId);
   }
   return { data: parsed, receiptId: receipt.receiptId, reused: receipt.reused, model: spec.key, usage: response.usage ?? null, finishReason: response.choices?.[0]?.finish_reason ?? null };
-}
+}

@@ -4,17 +4,14 @@
 // 24-hour half-life, and the source time (not collection time) places evidence in the window.
 import { COMMUNITY_FEEDS } from "@aihot/site";
 import { sql, type Db } from "../db.ts";
-import { pickRepresentative, REPRESENTATIVE_COLUMNS, type RepresentativeIdentity } from "../publication/representative.ts";
+import { pickRepresentative, REPRESENTATIVE_COLUMNS, type RepresentativeIdentity } from "../publication/scope.ts";
 import { evidenceCondition, listedCondition } from "../publication/scope.ts";
-
-/** One entry of a stored ranking; the public read layer (publication/hot.ts) re-checks it before showing it. */
 export interface HotEntry {
   rank: number;
   storyId: number;
   storyPublicId: string;
   title: string;
   heat: number;
-  /** "unknown": the earlier participants' sources were behind on collection, so there is no comparison. */
   trend: "up" | "down" | "flat" | "new" | "unknown";
   trendPct: number | null;
   badges: Array<"surge" | "new" | "rising">;
@@ -28,17 +25,13 @@ export interface HotEntry {
   representativeItemId: string | null;
   representativeUrl: string | null;
   representativeSource: string | null;
-  /** 精选组 first by tier, then 氛围组; tier is absent on rankings stored by older versions. */
   participants: Array<{ name: string; kind: "editorial" | "signal"; tier?: string }>;
 }
-
-/** Participants in the 精选组 order: T1 before T1.5 before T2, then everything else. */
 const TIER_ORDER = ["T1", "T1_5", "T2"];
 export function tierRank(tier: string | undefined): number {
   const i = TIER_ORDER.indexOf(tier ?? "");
   return i < 0 ? TIER_ORDER.length : i;
 }
-
 export interface HotRanking {
   id: number;
   computedAt: string;
@@ -46,20 +39,16 @@ export interface HotRanking {
   entries: HotEntry[];
   coverage: Record<string, unknown> | null;
 }
-
-/** Administrative invalidation needs the saved references, including ones already hidden publicly. */
 export async function storedHotRanking(db: Db = sql): Promise<HotRanking | null> {
   const [row] = await db<{ id: number; computed_at: Date; rule_version: string; entries: HotEntry[]; evidence: Record<string, unknown> | null }[]>`
     SELECT id, computed_at, rule_version, entries, evidence FROM hot_rankings WHERE published ORDER BY computed_at DESC LIMIT 1`;
   if (!row) return null;
   return { id: row.id, computedAt: row.computed_at.toISOString(), ruleVersion: row.rule_version, entries: row.entries, coverage: row.evidence };
 }
-
 export const HOT_RULE_VERSION = "heat-v1-48h-halflife24h";
 const WINDOW_HOURS = 48;
 const HALF_LIFE_HOURS = 24;
 const MIN_PARTICIPANTS = 2;
-
 interface HeatRow {
   story_id: number;
   public_id: string;
@@ -69,48 +58,27 @@ interface HeatRow {
   participants: number;
   heat: number;
   heat_prev: number;
-  /** The same two over the participants whose sources were caught up (the comparable group). */
   heat_obs: number;
   heat_prev_obs: number;
-  /** Participants with a source whose collection was behind: their newest evidence may be missing. */
   behind_participants: number;
-  /** Participants left out of the comparison (behind, or a source added after the earlier window began). */
   uncomparable: number;
   recent6h: number;
   editorial_participants: number;
   signal_participants: number;
 }
-
 interface SourceClock {
   id: string;
   lastOk: number | null;
   graceMs: number;
 }
-
-/** Scheduled sources and their last successful fetch (screenshot-reported and pushed sources cannot visibly fall behind). */
 export async function sourceClocks(): Promise<SourceClock[]> {
   const rows = await sql<{ id: string; last_ok_at: Date | null; interval_minutes: number }[]>`
     SELECT id, last_ok_at, interval_minutes FROM sources WHERE enabled AND kind IN ('rss', 'web_list', 'json_list', 'x_search')`;
   return rows.map((r) => ({ id: r.id, lastOk: r.last_ok_at?.getTime() ?? null, graceMs: Math.max(r.interval_minutes * 3, 90) * 60_000 }));
 }
-
-/**
- * Sources whose evidence up to `at` may be incomplete. Looking at the present (`grace`), a source is
- * behind after three intervals (at least 90 minutes) without a successful fetch; for an hour already
- * past, it has caught up once any fetch succeeded after that hour (evidence carries the source's time).
- */
 export function behindSources(clocks: SourceClock[], at: number, grace: boolean): string[] {
   return clocks.filter((c) => c.lastOk === null || c.lastOk < at - (grace ? c.graceMs : 0)).map((c) => c.id);
 }
-
-/**
- * The heat evidence as it stands now, for every reader of story_signals: a report withdrawn since no
- * longer counts, a source counts in its current role (editorial or signal) and an isolated one not at
- * all, and a participant is the independent actor behind a post: a DEV or Hacker News author for the
- * community feeds the pack names (posts by many independent people), an operator's media matrix (signal
- * group), a company's own channels (owner), else the source itself. Admin changes to roles, groups and
- * owners therefore reach the heat at once, without rewriting stored signals.
- */
 export const currentSignals = () => sql`(
   SELECT ss.story_id, ss.article_id, s.id AS source_id, ss.observed_at, s.created_at AS source_since,
     CASE WHEN s.participation_mode = 'editorial' THEN 'editorial' ELSE 'signal' END AS kind,
@@ -128,14 +96,6 @@ export const currentSignals = () => sql`(
     AND (s.participation_mode <> 'editorial' OR EXISTS (SELECT 1 FROM fact_articles fa JOIN facts f ON f.id = fa.fact_id
       WHERE fa.article_id = ss.article_id AND f.story_id = ss.story_id AND ${evidenceCondition()}))
 )`;
-
-/**
- * Heat of every story at `at` (defaults to now) from the current evidence; `behind` marks sources not
- * fully observed. The change compares with six hours before over that time's own 48-hour window, and
- * only over participants observed throughout both: none of their sources behind, and every source
- * already collecting when the earlier window began (a source added since widens what is seen; it
- * adds to the heat, not to its growth).
- */
 export async function heatRows(at: Date, behind: string[] = [], storyIds?: number[]): Promise<HeatRow[]> {
   const prev = new Date(at.getTime() - 6 * 3600 * 1000);
   const nowFrom = sql`${at}::timestamptz - make_interval(hours => ${WINDOW_HOURS})`;
@@ -176,16 +136,13 @@ export async function heatRows(at: Date, behind: string[] = [], storyIds?: numbe
     FROM agg a JOIN stories st ON st.id = a.story_id
     WHERE st.merged_into IS NULL`;
 }
-
 export function heatIndex(heat: number): number {
-  return Math.round(heat * 100) / 10; // one decimal on the 10× scale shown to readers
+  return Math.round(heat * 100) / 10;
 }
-
 export async function computeHotRanking(at = new Date()): Promise<{ id: number; entries: number }> {
   const behind = behindSources(await sourceClocks(), at.getTime(), true);
   const rows = (await heatRows(at, behind)).filter((r) => Number(r.participants) >= MIN_PARTICIPANTS && Number(r.editorial_participants) >= 1);
   rows.sort((a, b) => Number(b.heat) - Number(a.heat) || (b.latest_at?.getTime() ?? 0) - (a.latest_at?.getTime() ?? 0));
-
   const entries: HotEntry[] = [];
   for (const r of rows) {
     if (entries.length >= 10) break;
@@ -197,9 +154,6 @@ export async function computeHotRanking(at = new Date()): Promise<{ id: number; 
       WHERE f.story_id = ${r.story_id} AND ${evidenceCondition()} AND ${listedCondition(at)}
       ORDER BY p.article_id, (fa.role = 'primary') DESC, f.id`;
     if (reports.length === 0) continue;
-    // The event is shown under its own title, linked to the fact most sources report: the launch,
-    // not the leak or teaser that came first. Between equally reported facts the earlier one stands,
-    // so a single high-scoring follow-up cannot take the link.
     type Report = (typeof reports)[number];
     const byFact = new Map<number, Report[]>();
     for (const report of reports) byFact.set(report.fact_id, [...(byFact.get(report.fact_id) ?? []), report]);
@@ -213,11 +167,8 @@ export async function computeHotRanking(at = new Date()): Promise<{ id: number; 
       FROM ${currentSignals()} cs JOIN sources s ON s.id = cs.source_id
       WHERE cs.story_id = ${r.story_id} AND cs.observed_at > ${at}::timestamptz - make_interval(hours => ${WINDOW_HOURS}) AND cs.observed_at <= ${at}
       ORDER BY cs.participant_key, (cs.kind = 'editorial') DESC, cs.observed_at DESC`;
-    // The reporting sources of the window, latest first (signal participants are counted separately).
     const reporting = participants.filter((p) => p.kind === "editorial").sort((x, y) => y.at.getTime() - x.at.getTime());
     const heat = heatIndex(Number(r.heat));
-    // The change against six hours before compares only participants whose sources were observed
-    // throughout; with none of the earlier ones observed there is no comparison.
     const prevAll = heatIndex(Number(r.heat_prev));
     const [cur, prev] = Number(r.uncomparable) > 0 ? [heatIndex(Number(r.heat_obs)), heatIndex(Number(r.heat_prev_obs))] : [heat, prevAll];
     const pct = prev > 0 ? (cur - prev) / prev : null;
@@ -248,7 +199,6 @@ export async function computeHotRanking(at = new Date()): Promise<{ id: number; 
       representativeItemId: rep.id,
       representativeUrl: rep.url,
       representativeSource: rep.source_name,
-      // Faces go to the 精选组 by tier, the most recently active first within a tier (ordered before the cap).
       participants: participants
         .sort((x, y) => Number(y.kind === "editorial") - Number(x.kind === "editorial") || tierRank(x.tier) - tierRank(y.tier) || y.at.getTime() - x.at.getTime())
         .slice(0, 40).map(({ name, kind, tier }) => ({ name, kind, tier })),
@@ -259,33 +209,18 @@ export async function computeHotRanking(at = new Date()): Promise<{ id: number; 
     VALUES (${at}, ${HOT_RULE_VERSION}, ${sql.json(entries as never)},
             ${sql.json({ windowHours: WINDOW_HOURS, halfLifeHours: HALF_LIFE_HOURS, minParticipants: MIN_PARTICIPANTS, candidates: rows.length } as never)}, true)
     RETURNING id`;
-  // Keep a bounded history of rankings.
   await sql`DELETE FROM hot_rankings WHERE computed_at < now() - interval '30 days'`;
   return { id: row!.id, entries: entries.length };
 }
-
-/**
- * One bounded batch per hour, shared by live snapshots and historical repair. All derived fields
- * are replaced together, including the cohort when a source's participation changes.
- */
 async function saveHeat(rows: HeatRow[], hour: Date): Promise<number> {
   for (let i = 0; i < rows.length; i += 1000) {
-    const values = rows.slice(i, i + 1000).map((r) => ({
-      story_id: r.story_id, hour, heat: heatIndex(Number(r.heat)), participants: Number(r.participants),
-      cohort: Number(r.editorial_participants), complete: Number(r.behind_participants) === 0,
-    }));
+    const values = rows.slice(i, i + 1000).map((r) => ({ story_id: r.story_id, hour, heat: heatIndex(Number(r.heat)), participants: Number(r.participants), cohort: Number(r.editorial_participants), complete: Number(r.behind_participants) === 0, }));
     await sql`INSERT INTO story_heat_hourly ${sql(values)}
       ON CONFLICT (story_id, hour) DO UPDATE SET heat = EXCLUDED.heat, participants = EXCLUDED.participants,
         cohort = EXCLUDED.cohort, complete = EXCLUDED.complete`;
   }
   return rows.length;
 }
-
-/**
- * Hourly heat snapshot for active stories (event page trend). An hour taken while a participant's
- * source was behind is marked incomplete (the charts leave it out) and recomputed once the sources
- * have fetched past it: values are deterministic from the signals, which carry the source's time.
- */
 export async function snapshotHeat(at = new Date()): Promise<{ stories: number; repaired: number }> {
   const hour = new Date(Math.floor(at.getTime() / 3600000) * 3600000);
   const clocks = await sourceClocks();
@@ -301,13 +236,6 @@ export async function snapshotHeat(at = new Date()): Promise<{ stories: number; 
   }
   return { stories: rows.length, repaired };
 }
-
-/**
- * A story's heat hour by hour for its page chart: the hours observed in full over the
- * last `days`, each computed from the current evidence of one group of participants, those whose
- * sources were all collecting before the first plotted hour's window began, so the line compares like
- * with like across the whole plot. No such participant: no line.
- */
 export async function heatSeries(storyId: number, now = new Date(), days = 7): Promise<Array<{ hour: Date; heat: number; participants: number }>> {
   const hours = (await sql<{ hour: Date }[]>`
     SELECT hour FROM story_heat_hourly WHERE story_id = ${storyId} AND complete AND hour > ${new Date(now.getTime() - days * 86400_000)} AND hour <= ${now}
@@ -333,4 +261,4 @@ export async function heatSeries(storyId: number, now = new Date(), days = 7): P
     return { hour: new Date(hour), heat: heatIndex(heat), participants };
   });
   return series.some((p) => p.heat > 0) ? series : [];
-}
+}

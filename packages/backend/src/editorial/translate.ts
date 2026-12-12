@@ -14,43 +14,30 @@ import { sql } from "../db.ts";
 import { sanitizeBody, textToHtml } from "../content/sanitize.ts";
 import { chatJson } from "../providers/llm.ts";
 import { collapseWhitespace } from "../lib/text.ts";
-import { isEmptyOrLinkOnly } from "../content/posts.ts";
+import { isEmptyOrLinkOnly } from "../content/materials.ts";
 import { sha256 } from "../lib/ids.ts";
 import { modelFor } from "./models.ts";
 import { shutdownSignal } from "../jobs/queue.ts";
-import { promptText, promptVersion } from "./prompts.ts";
+import { promptText, promptVersion } from "./writing.ts";
 import { emit } from "../modules.ts";
-
 export const TRANSLATE_PROMPT_VERSION = promptVersion("translate-body", "translate-post");
 const BATCH_CHARS = 3500;
-/** Longer bodies get their first part translated and are marked incomplete. */
 const MAX_CHARS = 60_000;
-/** X posts shorter than this carry their meaning in the Chinese title and summary. */
 const X_MIN_CHARS = 60;
-
 const BLOCK = new Set(["p", "h2", "h3", "h4", "h5", "li", "blockquote", "figcaption", "td", "th", "dt", "dd", "caption"]);
 const CONTAINER = /^(p|h[2-5]|li|blockquote|figcaption|td|th|dt|dd|caption|ul|ol|table|pre|figure|div)$/;
-
 const Output = z.object({ t: z.array(z.string()) });
-
 class TranslationInterruptedError extends Error {}
-
 const SYSTEM_BODY = promptText("translate-body");
-
 const SYSTEM_POST = promptText("translate-post");
-
 export interface TranslateResult {
   articleId: string;
   status: "translated" | "partial" | "skipped";
-  /** The article revision this result is about: the one read and translated, not a later one. */
   revision?: number;
   segments?: number;
   reason?: string;
 }
-
 const isChinese = (language: string | null, sample: string) => language === "zh" || (/[一-鿿]/.test(sample.slice(0, 400)) && language !== "en");
-
-/** Leaf text blocks of a sanitised body, in document order, skipping code. */
 function segmentsOf($: cheerio.CheerioAPI): Element[] {
   const out: Element[] = [];
   const visit = (nodes: AnyNode[]) => {
@@ -69,28 +56,13 @@ function segmentsOf($: cheerio.CheerioAPI): Element[] {
   visit($.root().children().toArray());
   return out;
 }
-
 async function translateBatch(articleId: string, revision: number, index: number, parts: string[], system: string, attemptTag?: string): Promise<string[] | null> {
   if (shutdownSignal.signal.aborted) throw new TranslationInterruptedError("worker shutting down");
   const model = await modelFor("translate");
   if (shutdownSignal.signal.aborted) throw new TranslationInterruptedError("worker shutting down");
-  const res = await chatJson({
-    model,
-    purpose: "translate_body",
-    subject: `article:${articleId}@${revision}#${index}`,
-    promptVersion: TRANSLATE_PROMPT_VERSION,
-    system,
-    user: JSON.stringify({ segments: parts }),
-    schema: Output,
-    temperature: 0.2,
-    maxTokens: Math.min(8000, Math.ceil(parts.join("").length * 1.2) + 400),
-    timeoutMs: 180_000,
-    attemptTag,
-  });
+  const res = await chatJson({ model, purpose: "translate_body", subject: `article:${articleId}@${revision}#${index}`, promptVersion: TRANSLATE_PROMPT_VERSION, system, user: JSON.stringify({ segments: parts }), schema: Output, temperature: 0.2, maxTokens: Math.min(8000, Math.ceil(parts.join("").length * 1.2) + 400), timeoutMs: 180_000, attemptTag, });
   return res.data.t.length === parts.length ? res.data.t : null;
 }
-
-/** Translates batches, halving a batch once when the answer does not line up with the input. */
 async function translateAll(articleId: string, revision: number, parts: string[], system: string, attemptTag?: string): Promise<Array<string | null>> {
   const out: Array<string | null> = new Array(parts.length).fill(null);
   let start = 0;
@@ -112,14 +84,11 @@ async function translateAll(articleId: string, revision: number, parts: string[]
   }
   return out;
 }
-
-/** A block as the model sees it: media and inline code as ⟦n⟧, links as <a id="Ln"> with their attributes kept here. */
 interface Shielded {
   html: string;
   tokens: string[];
   links: Array<Record<string, string>>;
 }
-
 export function shield(inner: string): Shielded {
   const $ = cheerio.load(inner, null, false);
   const tokens: string[] = [];
@@ -135,8 +104,6 @@ export function shield(inner: string): Shielded {
   });
   return { html: $.html(), tokens, links };
 }
-
-/** The translated block with its media, code and links put back; null when the answer lost or repeated any. */
 export function unshield(translated: string, s: Shielded): string | null {
   const counts = new Map<number, number>();
   for (const m of translated.matchAll(/⟦(\d+)⟧/g)) counts.set(Number(m[1]), (counts.get(Number(m[1])) ?? 0) + 1);
@@ -156,7 +123,6 @@ export function unshield(translated: string, s: Shielded): string | null {
   if (!intact || seen.size !== s.links.length) return null;
   return $.html().replace(/⟦(\d+)⟧/g, (_m, n: string) => s.tokens[Number(n)]!);
 }
-
 export async function translateArticle(articleId: string): Promise<TranslateResult> {
   const [row] = await sql<{ revision: number; channel: string; language: string | null; body_html: string | null; body_text: string | null; x_post: { text?: string } | null; title: string; selected: boolean; body_mode: string; visibility: string }[]>`
     SELECT a.revision, p.channel, a.language, a.body_html, a.body_text, a.x_post, p.title, p.selected, p.body_mode, p.visibility
@@ -164,7 +130,6 @@ export async function translateArticle(articleId: string): Promise<TranslateResu
   if (!row) return { articleId, status: "skipped", reason: "not published" };
   const result = (r: Omit<TranslateResult, "articleId" | "revision">): TranslateResult => ({ articleId, revision: row.revision, ...r });
   if (!row.selected || row.visibility !== "public" || row.body_mode !== "full") return result({ status: "skipped", reason: "not a selected full-text item" });
-
   if (row.channel === "x") {
     const text = String(row.x_post?.text ?? row.body_text ?? "").trim();
     if (isEmptyOrLinkOnly(text)) return result({ status: "skipped", reason: "no text to translate" });
@@ -176,12 +141,10 @@ export async function translateArticle(articleId: string): Promise<TranslateResu
     await store(articleId, row.revision, row.title, textToHtml(t), t, true);
     return result({ status: "translated", segments: 1 });
   }
-
   if (!row.body_html || isChinese(row.language, row.body_text ?? "")) return result({ status: "skipped", reason: "no foreign-language body" });
   const $ = cheerio.load(row.body_html, null, false);
   const blocks = segmentsOf($);
   if (!blocks.length) return result({ status: "skipped", reason: "no translatable text" });
-  // Beyond the cap, only the leading blocks are translated; the rest keep the original text.
   let budget = MAX_CHARS;
   const chosen: Element[] = [];
   for (const el of blocks) {
@@ -193,7 +156,6 @@ export async function translateArticle(articleId: string): Promise<TranslateResu
   const shielded = chosen.map((el) => shield($(el).html() ?? ""));
   const restore = (answers: Array<string | null>) => answers.map((t, i) => (t === null ? null : unshield(t, shielded[i]!)));
   const translations = restore(await translateAll(articleId, row.revision, shielded.map((b) => b.html), SYSTEM_BODY));
-  // Blocks whose answer dropped a link or an image are asked once more, on their own receipt.
   const missing = translations.flatMap((t, i) => (t === null ? [i] : []));
   if (missing.length) {
     const again = await translateAll(articleId, row.revision, missing.map((i) => shielded[i]!.html), SYSTEM_BODY, "retry");
@@ -213,9 +175,7 @@ export async function translateArticle(articleId: string): Promise<TranslateResu
   await store(articleId, row.revision, row.title, html, cheerio.load(html, null, false).root().text().trim(), complete);
   return result({ status: complete ? "translated" : "partial", segments: done });
 }
-
 async function store(articleId: string, revision: number, title: string, html: string, text: string, complete: boolean) {
-  // Never over a translation of a later revision (a slow run finishing after a newer one).
   await sql.begin(async (tx) => {
     const changed = await tx`
       INSERT INTO translations (article_id, lang, revision, title, body_html, body_text, complete, origin)
@@ -229,18 +189,10 @@ async function store(articleId: string, revision: number, title: string, html: s
     if (changed.length) await emit("articleChanged", { id: articleId, kind: "body", reason: "body translation" }, tx);
   });
 }
-
-/** A quoted post worth translating: at least a few letters beyond its links, and not already Chinese. */
 function quoteTranslatable(text: string): boolean {
   const words = collapseWhitespace(text.replace(/https?:\/\/\S+/g, " "));
   return words.length >= 10 && (words.match(/\p{L}/gu) ?? []).length >= 2 && !/[一-鿿]/.test(words);
 }
-
-/**
- * The posts that selected X posts of the last `days` quote, translated once per quoted post: the
- * translation of the quoted post's own item is reused when it was collected and translated, else
- * DeepSeek (the translate model) translates it. Returns how many were stored.
- */
 export async function translateQuotes(opts: { days?: number; limit?: number; budgetMs?: number } = {}): Promise<number> {
   const started = Date.now();
   const rows = await sql<{ tweet_id: string; text: string; text_hash: string | null; own_zh: string | null }[]>`
@@ -264,15 +216,9 @@ export async function translateQuotes(opts: { days?: number; limit?: number; bud
     if (!zh) {
       origin = "model";
       try {
-        const res = await chatJson({
-          model: await modelFor("translate"), purpose: "translate_quoted", subject: `quote:${r.tweet_id}`, promptVersion: TRANSLATE_PROMPT_VERSION,
-          system: SYSTEM_POST, user: JSON.stringify({ segments: [r.text] }), schema: Output, temperature: 0.2,
-          maxTokens: Math.min(4000, Math.ceil(r.text.length * 1.5) + 200), timeoutMs: 120_000,
-        });
+        const res = await chatJson({ model: await modelFor("translate"), purpose: "translate_quoted", subject: `quote:${r.tweet_id}`, promptVersion: TRANSLATE_PROMPT_VERSION, system: SYSTEM_POST, user: JSON.stringify({ segments: [r.text] }), schema: Output, temperature: 0.2, maxTokens: Math.min(4000, Math.ceil(r.text.length * 1.5) + 200), timeoutMs: 120_000, });
         zh = res.data.t.length === 1 ? res.data.t[0]!.trim() : null;
       } catch (error) {
-        // Switched-off calls or an exhausted budget stop the run; one unusable answer skips its post (its
-        // receipt is reused next time, so a retry costs nothing).
         if (/disabled|not configured|budget/i.test((error as Error).message)) throw error;
         continue;
       }
@@ -296,13 +242,6 @@ export async function translateQuotes(opts: { days?: number; limit?: number; bud
   }
   return stored;
 }
-
-/**
- * Every few minutes: selected full-text items discovered or revised in the last three days that lack a
- * translation of their current revision, then the posts selected X posts quote. Stops after a time
- * budget. A translation of an older revision is not shown (items.ts), so a revised item is translated
- * again whatever its age.
- */
 export async function translatePending(opts: { limit?: number; budgetMs?: number } = {}): Promise<{ done: TranslateResult[]; quotes: number }> {
   const started = Date.now();
   const rows = await sql<{ article_id: string }[]>`
@@ -321,8 +260,6 @@ export async function translatePending(opts: { limit?: number; budgetMs?: number
     if (Date.now() - started > (opts.budgetMs ?? 4 * 60_000) || shutdownSignal.signal.aborted) break;
     let outcome: "translated" | "partial" | "skipped" | "failed";
     let reason: string | null = null;
-    // The attempt is recorded against the revision actually read: when the text was revised while the
-    // model was answering, the new revision still has no attempt and is translated on the next run.
     let revision: number | null = null;
     try {
       const result = await translateArticle(r.article_id);
@@ -331,11 +268,8 @@ export async function translatePending(opts: { limit?: number; budgetMs?: number
       reason = result.reason ?? null;
       revision = result.revision ?? null;
     } catch (error) {
-      // A deploy stops between paid fragments, never aborts a sent request. Received answers stay
-      // in receipts and are reused next run; do not mark an interrupted article terminal/partial.
       if (error instanceof TranslationInterruptedError) break;
       const message = (error as Error).message;
-      // Switched-off model calls or an exhausted budget: stop this run without counting an attempt.
       if (/disabled|not configured|budget/i.test(message)) break;
       done.push({ articleId: r.article_id, status: "skipped", reason: message.slice(0, 200) });
       outcome = "failed";
@@ -360,4 +294,4 @@ export async function translatePending(opts: { limit?: number; budgetMs?: number
     }
   }
   return { done, quotes };
-}
+}

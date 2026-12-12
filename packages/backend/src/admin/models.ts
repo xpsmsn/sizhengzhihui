@@ -3,12 +3,6 @@
 // the prompt versions in use, quality / latency / cost of the last days per model, the switch history
 // and the SelectBench runs that compare models on the same batch. A switch is audited and applies to
 // new work only.
-import type { AdminModels, BeforeJson } from "@aihot/contracts/admin";
-import { sql } from "../db.ts";
-import { capabilities, capabilityAcceptsModel, invalidateModelCache, modelSources } from "../editorial/models.ts";
-import { MODELS } from "../providers/llm.ts";
-import { audit } from "../audit.ts";
-
 interface UsageRow {
   purpose: string;
   model: string | null;
@@ -20,16 +14,13 @@ interface UsageRow {
   p50: number | null;
   p95: number | null;
   tokens_in: string | null;
-  /** Prompt tokens served from the provider's cache, among those without a cost of their own. */
   tokens_cached: string | null;
   tokens_out: string | null;
-  /** Of calls without a cost of their own. */
   tokens_in_uncosted: string | null;
   tokens_out_uncosted: string | null;
   actual_cost: string | null;
   currency: string | null;
 }
-
 export async function modelsOverview(days = 7): Promise<BeforeJson<AdminModels>> {
   const since = new Date(Date.now() - days * 86400_000);
   const [sources, usage, prices, history, benches] = await Promise.all([
@@ -59,17 +50,7 @@ export async function modelsOverview(days = 7): Promise<BeforeJson<AdminModels>>
              created_at FROM selectbench_runs r ORDER BY created_at DESC LIMIT 8`,
   ]);
   const serviceOf = (model: string) => Object.values(MODELS).find((m) => m.model === model || m.key === model)?.service ?? null;
-  // Cached prompt tokens at the cache price, the rest at the input price; calls that carry their own cost
-  // are not estimated again.
-  const priced = (u: UsageRow) => {
-    const service = u.model ? serviceOf(u.model) : null;
-    const p = prices.find((x) => x.service === service && x.model === u.model) ?? prices.find((x) => x.service === service && x.model === "");
-    if (!p || (!p.input_per_mtok && !p.output_per_mtok)) return null;
-    const cached = Number(u.tokens_cached ?? 0);
-    const fresh = Number(u.tokens_in_uncosted ?? 0) - cached;
-    const amount = (fresh / 1e6) * Number(p.input_per_mtok ?? 0) + (cached / 1e6) * Number(p.cached_per_mtok ?? p.input_per_mtok ?? 0) + (Number(u.tokens_out_uncosted ?? 0) / 1e6) * Number(p.output_per_mtok ?? 0);
-    return { amount, currency: p.currency };
-  };
+  const priced = (u: UsageRow) => { const service = u.model ? serviceOf(u.model) : null; const p = prices.find((x) => x.service === service && x.model === u.model) ?? prices.find((x) => x.service === service && x.model === ""); if (!p || (!p.input_per_mtok && !p.output_per_mtok)) return null; const cached = Number(u.tokens_cached ?? 0); const fresh = Number(u.tokens_in_uncosted ?? 0) - cached; const amount = (fresh / 1e6) * Number(p.input_per_mtok ?? 0) + (cached / 1e6) * Number(p.cached_per_mtok ?? p.input_per_mtok ?? 0) + (Number(u.tokens_out_uncosted ?? 0) / 1e6) * Number(p.output_per_mtok ?? 0); return { amount, currency: p.currency }; };
   const steps = Object.entries(capabilities()).map(([key, c]) => ({
     key,
     label: c.label,
@@ -79,28 +60,11 @@ export async function modelsOverview(days = 7): Promise<BeforeJson<AdminModels>>
     current: sources[key]!,
     usage: usage
       .filter((u) => c.purposes.includes(u.purpose))
-      .map((u) => ({
-        purpose: u.purpose,
-        model: u.model,
-        promptVersion: u.prompt_version,
-        calls: u.calls,
-        ok: u.ok,
-        failed: u.failed,
-        unknown: u.unknown,
-        p50: u.p50,
-        p95: u.p95,
-        tokensIn: Number(u.tokens_in ?? 0),
-        tokensOut: Number(u.tokens_out ?? 0),
-        actualCost: u.actual_cost === null ? null : Number(u.actual_cost),
-        currency: u.currency,
-        estimate: priced(u),
-      })),
+      .map((u) => ({ purpose: u.purpose, model: u.model, promptVersion: u.prompt_version, calls: u.calls, ok: u.ok, failed: u.failed, unknown: u.unknown, p50: u.p50, p95: u.p95, tokensIn: Number(u.tokens_in ?? 0), tokensOut: Number(u.tokens_out ?? 0), actualCost: u.actual_cost === null ? null : Number(u.actual_cost), currency: u.currency, estimate: priced(u), })),
   }));
   const choices = Object.values(MODELS).map((m) => ({ key: m.key, service: m.service, vision: !!m.vision }));
   return { days, capabilities: steps, choices, history, benches };
 }
-
-/** Switches a capability to another registered model (or back to the environment/default when null). */
 export async function switchModel(capability: string, model: string | null, reason: string, actor: string) {
   const c = capabilities()[capability];
   if (!c) throw Object.assign(new Error("unknown capability"), { statusCode: 400 });
@@ -121,3 +85,18 @@ export async function switchModel(capability: string, model: string | null, reas
   await audit(actor, "models.switch", `capability:${capability}`, reason, before ?? null, after ?? null);
   return { capability, before, after };
 }
+// AI生成
+export async function navCounts(): Promise<AdminNavCounts> {
+  const [c] = await sql<AdminNavCounts[]>`
+    SELECT (SELECT count(*)::int FROM feedback WHERE status = 'new') AS feedback,
+           (SELECT count(*)::int FROM sources WHERE enabled AND health = 'failing') AS sources,
+           (SELECT count(*)::int FROM receipts WHERE status = 'unknown') + (SELECT count(*)::int FROM deliveries WHERE status = 'unknown') AS runs`;
+  for (const m of serverModules()) for (const [key, count] of Object.entries(m.admin?.counts ?? {})) c![key] = await count();
+  return c ?? {};
+}
+import type { AdminModels, AdminNavCounts, BeforeJson } from "@aihot/contracts/admin";
+import { sql } from "../db.ts";
+import { capabilities, capabilityAcceptsModel, invalidateModelCache, modelSources } from "../editorial/models.ts";
+import { MODELS } from "../providers/llm.ts";
+import { audit } from "../audit.ts";
+import { serverModules } from "../modules.ts";

@@ -4,7 +4,6 @@
 import { closeDb } from "@aihot/backend/db";
 import { stopBoss } from "@aihot/backend/jobs/queue";
 import { collectSource } from "@aihot/backend/sources/collect";
-
 for (const id of process.argv.slice(2)) {
   const started = Date.now();
   const r = await collectSource(id, { force: true });

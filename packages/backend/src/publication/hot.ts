@@ -2,28 +2,14 @@
 // The latest hot ranking through the public read layer. A stored entry is shown only while its
 // representative is still listed evidence of the story (regrouping or a withdrawal can undo it before
 // the next ranking); the web shows heat values, machine exits only ranks (stories.ts).
-import { HOT_FACE_LIMIT, type HotParticipant, type HotStripEntry } from "@aihot/contracts/site";
-import { sql } from "../db.ts";
-import { storedHotRanking, tierRank, type HotEntry, type HotRanking } from "../events/hot.ts";
-import { cached, cachedByKey, SHARED_ONLY } from "../lib/cache.ts";
-import { proxiedImage, proxiedImageSet } from "../media/imgproxy.ts";
-import { publicSourceName } from "./rules.ts";
-import { evidenceCondition, listedCondition } from "./scope.ts";
-import { storyTexts } from "./story-text.ts";
-
-// Concurrent reads are shared, nothing more: public words follow withdrawals and regrouping at once.
 const ranking = cached(queryLatestHotRanking, SHARED_ONLY);
-
 export function latestHotRanking(): Promise<HotRanking | null> {
   return ranking.get();
 }
-
-/** Search links follow the same current public evidence as every hot-ranking surface. */
 export async function hotSearchLinks() {
-  const ranking = await latestHotRanking();
-  return (ranking?.entries ?? []).slice(0, 5).map(e => ({ rank: e.rank, title: e.title, to: `/story/${e.storyPublicId}` }));
+  const rows = await recentFocusRows(new Date(), 5);
+  return rows.map((r, i) => ({ rank: i + 1, title: r.title, to: r.story_public_id ? `/story/${r.story_public_id}` : `/items/${r.article_id}`, }));
 }
-
 async function queryLatestHotRanking(): Promise<HotRanking | null> {
   const row = await storedHotRanking();
   if (!row) return null;
@@ -43,27 +29,17 @@ async function queryLatestHotRanking(): Promise<HotRanking | null> {
       AND ${evidenceCondition()} AND ${listedCondition(now)}
     ORDER BY f.story_id, p.article_id, (fa.role = 'primary') DESC, f.id` : [];
   const valid = new Map(current.map((report) => [`${report.story_id}:${report.article_id}`, report]));
-  // Regrouping can invalidate a saved representative before the next heat refresh. Do not link the
-  // event to a report it no longer holds; the next normal ranking can choose its replacement.
-  const visible = entries.flatMap((entry) => {
-    const report = valid.get(`${entry.storyId}:${entry.representativeItemId}`);
-    return report ? [{ ...entry, title: report.story_title, latestAt: report.latest_at.toISOString(), representativeUrl: report.url, representativeSource: report.source_name }] : [];
-  });
+  const visible = entries.flatMap((entry) => { const report = valid.get(`${entry.storyId}:${entry.representativeItemId}`); return report ? [{ ...entry, title: report.story_title, latestAt: report.latest_at.toISOString(), representativeUrl: report.url, representativeSource: report.source_name }] : []; });
   return { ...row, entries: visible };
 }
-
 interface Extras {
   faces: Map<string, string | null>;
   texts: Map<number, { summary: string | null; latest: string | null }>;
 }
-
 const readExtras = cachedByKey((ranking: HotRanking) => String(ranking.id), queryExtras, { ...SHARED_ONLY, maxKeys: 4 });
-
 async function queryExtras(ranking: HotRanking): Promise<Extras> {
   const ids = ranking.entries.map((e) => e.storyId);
   const [faces, texts] = await Promise.all([
-    // A participant's face: the source's icon, else the avatar on that account's latest post in the story.
-    // A null lookup key skips the article read; an ON guard can still fetch it before filtering.
     sql<{ name: string; icon_url: string | null; avatar: string | null }[]>`
       SELECT DISTINCT ON (s.id) s.name, s.icon_url, a.x_post->>'avatarUrl' AS avatar
       FROM story_signals ss JOIN sources s ON s.id = ss.source_id
@@ -72,16 +48,8 @@ async function queryExtras(ranking: HotRanking): Promise<Extras> {
       ORDER BY s.id, (a.id IS NULL), a.discovered_at DESC, a.id DESC`,
     storyTexts(ids),
   ]);
-  return {
-    faces: new Map(faces.map((f) => [f.name, f.icon_url ?? f.avatar])),
-    texts: new Map([...texts].map(([id, t]) => [id, { summary: t.digest ?? t.summary, latest: t.latest?.title ?? null }])),
-  };
+  return { faces: new Map(faces.map((f) => [f.name, f.icon_url ?? f.avatar])), texts: new Map([...texts].map(([id, t]) => [id, { summary: t.digest ?? t.summary, latest: t.latest?.title ?? null }])), };
 }
-
-/**
- * What the web adds to a ranking entry: participants with proxied faces in the order Faces shows them
- * (精选组 by tier, a real face before an initial within a tier, then 氛围组), the digest and the latest turn.
- */
 export async function rankingExtras(ranking: HotRanking) {
   const { faces, texts } = await readExtras(ranking);
   return {
@@ -89,13 +57,11 @@ export async function rankingExtras(ranking: HotRanking) {
       const people = e.participants
         .map((p, i) => ({ p, i, icon: faces.get(p.name) ?? null }))
         .sort((x, y) => Number(y.p.kind === "editorial") - Number(x.p.kind === "editorial") || tierRank(x.p.tier) - tierRank(y.p.tier) || Number(!!y.icon) - Number(!!x.icon) || x.i - y.i);
-      // A publisher's blog and its X account share a public name: listed once, with the first face.
       const named = new Map<string, (typeof people)[number]>();
       for (const person of people) {
         const name = publicSourceName(person.p.name);
         if (!named.has(name)) named.set(name, person);
       }
-      // Every name stays for the tooltip; only visible faces carry image URLs.
       return [...named].map(([name, { p, icon }], i): HotParticipant => {
         const person: HotParticipant = { name, kind: p.kind };
         if (p.kind === "editorial" && i < HOT_FACE_LIMIT) {
@@ -109,33 +75,200 @@ export async function rankingExtras(ranking: HotRanking) {
     text: (e: HotEntry) => texts.get(e.storyId) ?? { summary: null, latest: null },
   };
 }
-
-/** Home "近期关注" strip: 3–5 recent selected articles, hidden when there are fewer than 3. */
 export async function loadHotStrip(): Promise<HotStripEntry[] | null> {
-  const now = new Date();
-  const since = new Date(now.getTime() - 14 * 86400_000);
-  const rows = await sql<{
-    article_id: string; title: string; score: number | null; source_name: string;
-    story_public_id: string | null;
-  }[]>`
-    SELECT p.article_id, p.title, p.score, s.name AS source_name,
-           st.public_id::text AS story_public_id
-    FROM publications p
-    JOIN sources s ON s.id = p.source_id
-    LEFT JOIN stories st ON st.id = p.story_id AND st.merged_into IS NULL
-    WHERE p.visibility = 'public' AND p.selected AND p.visible_after <= ${now}
-      AND p.timeline_at >= ${since}
-    ORDER BY coalesce(p.score, 0) DESC, p.timeline_at DESC
-    LIMIT 5`;
+  const rows = await recentFocusRows(new Date(), 5);
   if (rows.length < 3) return null;
-  return rows.map((r, i) => ({
-    rank: i + 1,
-    title: r.title,
-    heat: r.score ?? 0,
-    trend: "unknown" as const,
-    storyPublicId: r.story_public_id,
-    itemId: r.article_id,
-    participants: [],
-    participantCount: 1,
-  }));
+  return rows.map((r, i) => ({ rank: i + 1, title: r.title, heat: r.score ?? 0, trend: "unknown" as const, storyPublicId: r.story_public_id, itemId: r.story_public_id ? null : r.article_id, participants: [], participantCount: 1, sourceName: publicSourceName(r.source_name), }));
 }
+// AI生成
+// The "近期关注" list: the last 14 days' selected reports, one seat per event.
+//
+// A report and the other reports of the same event carry the same title, so ranking the reports
+// themselves would show the same news twice (the same title from two sources, each with its own
+// score). The event's best-scoring report represents it. One event must also stay one seat when
+// grouping left a duplicate outside its story: the seats are merged again here by the strongest
+// keys they share — the story they belong to or mention (composite roundups only mention), the
+// document they name (《…》 file name or 文号), else their fact or the report itself. The home strip
+// and the /hot page read this one list, so they never disagree.
+//
+// Two hazards shape the merge. A seat naming two events — two documents, or a roundup mentioning
+// two stories — must join ONE of them and never chain them into one seat, whatever the score order:
+// such a seat registers no event key and joins afterwards, alone at most. And no key is ever
+// "story:null": a mention without a story is no identity.
+export const RECENT_FOCUS_DAYS = 14;
+const RECENT_FOCUS_RANK_LIMIT = 100;
+const MERGE_FETCH_CAP = 300;
+export interface RecentFocusRow {
+  article_id: string;
+  title: string;
+  summary: string | null;
+  score: number | null;
+  source_name: string;
+  url: string;
+  timeline_at: Date;
+  story_public_id: string | null;
+  source_count: number;
+  source_names: string[];
+  report_count: number;
+}
+export interface FocusSeat {
+  article_id: string;
+  title: string;
+  summary: string | null;
+  score: number | null;
+  source_name: string;
+  url: string;
+  timeline_at: Date;
+  story_id: number | null;
+  story_public_id: string | null;
+  fact_id: number | null;
+  mentioned_story_ids: number[];
+  source_names: string[];
+  report_ids: string[];
+}
+export async function recentFocusRank(storyPublicId: string, now: Date): Promise<number | null> {
+  const rows = await recentFocusRows(now, RECENT_FOCUS_RANK_LIMIT);
+  const at = rows.findIndex((r) => r.story_public_id === storyPublicId);
+  return at < 0 ? null : at + 1;
+}
+export async function recentFocusRows(now: Date, limit: number): Promise<RecentFocusRow[]> {
+  const since = new Date(now.getTime() - RECENT_FOCUS_DAYS * 86400_000);
+  const seats = await sql<FocusSeat[]>`
+    WITH one_per_event AS (
+      SELECT DISTINCT ON (coalesce(p.story_id::text, p.fact_id::text, p.article_id))
+             p.article_id, p.title, p.summary, p.score, p.story_id, p.fact_id, p.url,
+             s.name AS source_name, p.timeline_at,
+             st.public_id::text AS story_public_id
+      FROM publications p
+      JOIN sources s ON s.id = p.source_id
+      LEFT JOIN stories st ON st.id = p.story_id AND st.merged_into IS NULL
+      WHERE ${selectedCondition(now)}
+        AND p.timeline_at >= ${since}
+      ORDER BY coalesce(p.story_id::text, p.fact_id::text, p.article_id),
+               coalesce(p.score, 0) DESC, p.timeline_at DESC, p.article_id
+    )
+    SELECT o.article_id, o.title, o.summary, o.score, o.source_name, o.url, o.timeline_at,
+           o.story_id, o.story_public_id, o.fact_id,
+           coalesce(ms.story_ids, ARRAY[]::int[]) AS mentioned_story_ids,
+           COALESCE(ss.names, ARRAY[o.source_name]) AS source_names,
+           CASE WHEN o.fact_id IS NULL THEN ARRAY[o.article_id]
+                ELSE coalesce(ss.report_ids, ARRAY[o.article_id]) END AS report_ids
+    FROM one_per_event o
+    LEFT JOIN LATERAL (
+      SELECT array_agg(DISTINCT f2.story_id)::int[] AS story_ids
+      FROM fact_articles fa2 JOIN facts f2 ON f2.id = fa2.fact_id
+      WHERE fa2.article_id = o.article_id AND f2.story_id IS NOT NULL
+    ) ms ON true
+    LEFT JOIN LATERAL (
+      SELECT array_agg(DISTINCT s2.name) AS names, array_agg(DISTINCT p.article_id) AS report_ids
+      FROM publications p JOIN sources s2 ON s2.id = p.source_id
+      WHERE o.fact_id IS NOT NULL AND p.fact_id = o.fact_id
+        AND ${selectedCondition(now)}
+    ) ss ON true
+    ORDER BY coalesce(o.score, 0) DESC, o.timeline_at DESC, o.article_id
+    LIMIT ${MERGE_FETCH_CAP}`;
+  return mergeFocusSeats(seats).slice(0, limit);
+}
+function seatKeys(s: FocusSeat): { own: string[]; links: string[] } {
+  const own = [
+    ...(s.story_id != null ? [`story:${s.story_id}`] : []),
+    ...(s.fact_id != null ? [`fact:${s.fact_id}`] : []),
+    `article:${s.article_id}`,
+  ];
+  const mentions = s.mentioned_story_ids.filter((id): id is number => id != null).map((id) => `story:${id}`);
+  const files = documentKeys(s.title).map((k) => `file:${k}`);
+  return { own, links: [...new Set([...mentions, ...files])].filter((k) => !own.includes(k)) };
+}
+function normTitle(title: string): string {
+  return title.replace(/[\s《》「」“”‘’·、，。：:；;！!？?（）()【】[\]—–-]/g, "");
+}
+const titleDigits = (title: string) => (title.match(/\d+/g) ?? []).join(",");
+const PROVINCES = ["北京", "天津", "河北", "山西", "内蒙古", "辽宁", "吉林", "黑龙江", "上海", "江苏", "浙江", "安徽", "福建", "江西", "山东", "河南", "湖北", "湖南", "广东", "广西", "海南", "重庆", "四川", "贵州", "云南", "西藏", "陕西", "甘肃", "青海", "宁夏", "新疆", "香港", "澳门", "台湾"];
+const titleProvinces = (title: string) => PROVINCES.filter((p) => title.includes(p)).join(",");
+function bigrams(s: string): Set<string> {
+  const set = new Set<string>();
+  for (let i = 0; i < s.length - 1; i++) set.add(s.slice(i, i + 2));
+  return set;
+}
+function nearDuplicate(a: FocusSeat, b: FocusSeat): boolean {
+  const na = normTitle(a.title);
+  const nb = normTitle(b.title);
+  if (na.length < 12 || nb.length < 12) return false;
+  if (titleDigits(a.title) !== titleDigits(b.title)) return false;
+  if (titleProvinces(a.title) !== titleProvinces(b.title)) return false;
+  if (na.slice(0, 4) !== nb.slice(0, 4)) return false;
+  const [ga, gb] = [bigrams(na), bigrams(nb)];
+  let shared = 0;
+  for (const g of ga) if (gb.has(g)) shared++;
+  return 2 * shared / (ga.size + gb.size) >= 0.85;
+}
+export function mergeFocusSeats(seats: FocusSeat[]): RecentFocusRow[] {
+  const ordered = [...seats].sort(
+    (a, b) => (b.score ?? 0) - (a.score ?? 0)
+      || b.timeline_at.getTime() - a.timeline_at.getTime()
+      || a.article_id.localeCompare(b.article_id),
+  );
+  const groups: FocusSeat[][] = [];
+  const groupOfKey = new Map<string, number>();
+  for (const seat of ordered) {
+    const { own, links } = seatKeys(seat);
+    const weak = links.length === 1 ? links : [];
+    const lookups = [...own, ...weak];
+    const gid = lookups.map((k) => groupOfKey.get(k)).find((v) => v !== undefined);
+    const twin = gid ?? groups.findIndex((g) => nearDuplicate(seat, g[0]!));
+    const idx = twin >= 0 ? twin : groups.length;
+    if (idx === groups.length) groups.push([]);
+    groups[idx]!.push(seat);
+    for (const k of [...own, ...weak]) if (!groupOfKey.has(k)) groupOfKey.set(k, idx);
+  }
+  for (let gi = 0; gi < groups.length; gi++) {
+    const members = groups[gi]!;
+    if (members.length !== 1) continue;
+    const { own, links } = seatKeys(members[0]!);
+    if (!links.length || own.some((k) => k.startsWith("story:") || k.startsWith("fact:"))) continue;
+    const target = links.map((k) => groupOfKey.get(k)).find((v) => v !== undefined && v !== gi);
+    if (target === undefined) continue;
+    groups[target]!.push(...members);
+    groups[gi] = [];
+  }
+  const rows = groups.filter((g) => g.length).map((members) => {
+    members.sort(
+      (a, b) => (b.score ?? 0) - (a.score ?? 0)
+        || b.timeline_at.getTime() - a.timeline_at.getTime()
+        || a.article_id.localeCompare(b.article_id),
+    );
+    const rep = members[0]!;
+    const sourceNames: string[] = [];
+    const reportIds = new Set<string>();
+    for (const m of members) {
+      const names = m.source_names.length ? m.source_names : [m.source_name];
+      for (const name of names) if (!sourceNames.includes(name)) sourceNames.push(name);
+      for (const id of m.report_ids) reportIds.add(id);
+    }
+    return {
+      article_id: rep.article_id,
+      title: rep.title,
+      summary: rep.summary,
+      score: rep.score,
+      source_name: rep.source_name,
+      url: rep.url,
+      timeline_at: new Date(Math.max(...members.map((m) => m.timeline_at.getTime()))),
+      story_public_id: rep.story_public_id ?? members.find((m) => m.story_public_id)?.story_public_id ?? null,
+      source_count: sourceNames.length,
+      source_names: sourceNames,
+      report_count: reportIds.size,
+    } satisfies RecentFocusRow;
+  });
+  return rows.sort(
+    (a, b) => (b.score ?? 0) - (a.score ?? 0)
+      || b.timeline_at.getTime() - a.timeline_at.getTime(),
+  );
+}
+import { HOT_FACE_LIMIT, type HotParticipant, type HotStripEntry } from "@aihot/contracts/site";
+import { sql } from "../db.ts";
+import { storedHotRanking, tierRank, type HotEntry, type HotRanking } from "../events/hot.ts";
+import { SHARED_ONLY, cached, cachedByKey } from "../lib/cache.ts";
+import { proxiedImage, proxiedImageSet } from "../media/imgproxy.ts";
+import { evidenceCondition, listedCondition, publicSourceName, selectedCondition } from "./scope.ts";
+import { storyTexts } from "./stories.ts";
+import { documentKeys } from "../lib/text.ts";

@@ -2,14 +2,6 @@
 // 思政智汇 的分类体系：类别、标签词表、机构（主体）名录，以及防止张冠李戴的身份词典。
 // 模型按这里的词表打标签，主题页（topics.json）按标签归类，筛选栏按类别分组。
 // 换行业时：类别的 key 会出现在网址里（/all?category=…），上线后就不要再改；标签和名录可以随时增减。
-
-/**
- * 网页上的类别（筛选栏、卡片角标、RSS 分类订阅）。key 是网址和接口里的身份，上线后不要改。
- * section 是日报里的分节标题（几个类别可以共用一节，按这里的顺序排）；guide 告诉结构抽取模型这一类收什么、
- * 和相邻类别的边界在哪（总的归类原则写在 prompts/structure.md 里）。
- * commentary 标出评论类（理论、观点）：日报写过的事又有评论类的后续报道，只占一行快讯（报道它的信源够多时除外）。
- * feedLabel 是分类 RSS 标题里的名字（不写就用 label）。公开接口、RSS 和 MCP 里要把一类并进另一类发布，写在站点设置里（site/site.ts 的 PUBLIC_CATEGORIES）。
- */
 export const CATEGORIES = [
   { key: "speech", label: "讲话精神", feedLabel: "重要讲话精神", section: "重要讲话精神", guide: "习近平总书记重要讲话、重要指示、重要文章、回信贺信，以及中央领导同志关于教育的重要讲话。以讲话原文、权威发布和学习贯彻安排为核心；没有讲话内容的一般会议、活动通知不算。" },
   { key: "policy", label: "政策文件", feedLabel: "政策文件", section: "政策文件", guide: "中办国办、教育部等部门正式印发的思政相关政策、文件、意见、方案、规划、规定，以及权威机构对它们的解读。以文件本身和官方解读为核心；申报公告、会议通知除外。" },
@@ -20,47 +12,27 @@ export const CATEGORIES = [
   { key: "leadership", label: "领导活动", feedLabel: "领导活动", section: "领导活动", guide: "党和国家领导人、教育部及省级教育主管部门主要负责人就教育、高校所作的调研、出席、会见、讲话、发文等活动与指示。以领导表态传递的方向与要求为核心；纯礼仪性、无实质内容的活动除外。" },
   { key: "campus", label: "高校动态", feedLabel: "高校动态", section: "高校动态", guide: "高校（以 985、211 等重点高校为佳）在教学、科研、人才培养、社会服务、校园文化等方面的做法、进展与动态，含可借鉴的育人经验。以有实质内容、可迁移的做法为核心；仅有活动通稿、表彰通报、领导视察行程的除外。" },
 ] as const satisfies ReadonlyArray<{ key: string; label: string; feedLabel?: string; section: string; guide: string; commentary?: true }>;
-
-/**
- * 这个行业最受关注的一类发布：思政领域没有对应的“新模型”式计数，设为 null，日报报头就不显示这个数。
- * 需要时写成 { category: "policy", tag: "政策文件", unit: "份新文件" } 这样的对象即可开启。
- */
+export const CATEGORY_GROUPS = [
+  { key: "briefing", label: "政策要文", categories: ["speech", "policy", "leadership"], hint: "讲话、文件与领导活动——写材料引依据、跟上情" },
+  { key: "reform", label: "改革要闻", categories: ["reform", "education"], hint: "改革部署与教育要闻——应知应会、把握行业大盘" },
+  { key: "cases", label: "实践案例", categories: ["practice", "campus"], hint: "育人实践与高校动态——找案例、借鉴做法" },
+  { key: "theory", label: "理论视野", categories: ["theory"], hint: "理论研究与观点评论" },
+] as const satisfies ReadonlyArray<{ key: string; label: string; categories: readonly ((typeof CATEGORIES)[number]["key"])[]; hint: string }>;
 export const RELEASE: { category: string; tag: string; unit: string } | null = null;
-
-/** 周报月报的总述可以直接写、不必在报道里找到出处的行业通用词。站名会自动算进去。 */
 export const PLAIN_TERMS: readonly string[] = ["思政", "教育部", "高校", "辅导员", "思政课", "课程思政", "立德树人", "三全育人", "大思政课", "思想政治工作", "新时代", "教育强国", "教育"];
-
-/**
- * 内容理解一步给每篇资料判的“内容类型”（写在 prompts/content-understanding.md 里，改了类型要同步改那份提示词）。
- * 评分提示词（prompts/selection-score.md）按类型给五个维度不同的权重。
- */
 export const ITEM_TYPES = ["leader_speech", "policy_release", "case_practice", "theory_research", "opinion_commentary", "work_notice", "publicity_report"] as const;
-
-// ── 标签词表 ────────────────────────────────────────────────────────────────────────────
-
-/** 每篇资料的第一个标签必须是这些“分类标签”之一。“其他”固定放在最后，作为兜底。 */
 export const CATEGORY_TAGS = [
   "讲话精神", "政策文件", "改革部署", "育人实践", "理论研究",
   "教育要闻", "领导活动", "高校动态",
   "通知公告", "其他",
 ] as const;
-
-/** 可选的主题标签（思政主线 + 学生成长 + 高校实践 + 形势热点，与 topics.json 的主题一一对应）。 */
 export const TOPIC_TAGS = [
-  // 思政主线
   "思政课建设", "三全育人", "辅导员", "教育规划",
-  // 学生成长
   "帮扶育人", "就业与生涯",
-  // 高校实践
   "一站式学生社区", "安全稳定", "五育并举", "育人案例",
-  // 形势与热点
   "党建与从严治党", "AI与教育数字化",
 ] as const;
-
-/** 可选的实体标签（机构）。 */
 export const ENTITY_TAGS = ["教育部", "共青团中央", "中央宣传部", "全国高校思想政治工作网"] as const;
-
-/** 模型常写的近义词，统一成词表里的写法。 */
 export const TAG_SYNONYMS: Readonly<Record<string, string>> = {
   "讲话/精神": "讲话精神", 重要讲话精神: "讲话精神", 重要讲话: "讲话精神", 讲话: "讲话精神", 学习贯彻: "讲话精神", 精神传达: "讲话精神", 指示批示: "讲话精神",
   "政策/解读": "政策文件", 政策解读: "政策文件", 政策: "政策文件", 文件发布: "政策文件", 文件精神: "政策文件", 法规: "政策文件", 意见: "政策文件",
@@ -71,53 +43,26 @@ export const TAG_SYNONYMS: Readonly<Record<string, string>> = {
   教育要闻: "教育要闻", 教育动态: "教育要闻", 教育新闻: "教育要闻",
   领导活动: "领导活动", 领导动态: "领导活动", 领导调研: "领导活动", 领导视察: "领导活动", 领导考察: "领导活动",
   高校动态: "高校动态", 校园动态: "高校动态", 高校新闻: "高校动态", 高校要闻: "高校动态",
-  // —— 思政主线 ——
   "思政课": "思政课建设", "大思政课": "思政课建设", "课程思政": "思政课建设", "教材": "思政课建设",
   "三全育人": "三全育人", "全员育人": "三全育人", "育人体系": "三全育人", "育人机制": "三全育人", "立德树人": "三全育人",
   "辅导员": "辅导员", "辅导员队伍": "辅导员", "辅导员建设": "辅导员", "辅导员工作室": "辅导员", "思政队伍": "辅导员", "教师队伍": "辅导员", "青年教师": "辅导员", "师资": "辅导员", "教师发展": "辅导员",
   "十五五": "教育规划", "教育强国": "教育规划", "教育大会": "教育规划", 规划: "教育规划", 强国建设: "教育规划", 教育强国建设: "教育规划",
-  // —— 学生成长 ——
   "心理健康": "帮扶育人", "心理": "帮扶育人", "心理育人": "帮扶育人", "资助": "帮扶育人", "资助育人": "帮扶育人", "奖助学金": "帮扶育人", "助学": "帮扶育人", "帮扶": "帮扶育人", "学生育人": "帮扶育人",
   "就业": "就业与生涯", "就业育人": "就业与生涯", "生涯规划": "就业与生涯", "创新创业": "就业与生涯", "生涯": "就业与生涯",
-  // —— 高校实践 ——
   "一站式": "一站式学生社区", "一站式社区": "一站式学生社区", "学生社区": "一站式学生社区", "社区育人": "一站式学生社区",
   "安全稳定": "安全稳定", "平安校园": "安全稳定", "安全教育": "安全稳定", "校园安全": "安全稳定", "危机管理": "安全稳定", "网络安全": "安全稳定",
   "德育": "五育并举", "师德": "五育并举", "师德师风": "五育并举", "智育": "五育并举", "学风": "五育并举", "学业": "五育并举", "体育": "五育并举", "体质": "五育并举", "体质强健": "五育并举", "体育锻炼": "五育并举", "美育": "五育并举", "校园文化": "五育并举", "劳育": "五育并举", "劳动教育": "五育并举", "实践育人": "五育并举",
   "一院一品": "育人案例", "高校治理": "育人案例", "高校改革": "育人案例", "一流大学": "育人案例", "一流学科": "育人案例",
-  // —— 形势与热点 ——
   "全面从严治党": "党建与从严治党", "党的建设": "党建与从严治党", "党建": "党建与从严治党", "党员教育": "党建与从严治党", "中央八项规定": "党建与从严治党", "基层党组织": "党建与从严治党",
   "教育数字化": "AI与教育数字化", 数字教育: "AI与教育数字化",
-  // —— 教育领域词归并（分类辅助词，统一归入相近主题） ——
   基础教育: "教育规划", 义务教育: "教育规划", 中小学: "教育规划",
   职业教育: "教育规划", 高职: "教育规划", 产教融合: "教育规划", 卓越工程师: "教育规划", 技能大赛: "教育规划", 分类评价: "教育规划",
   高等教育: "教育规划",
 };
-
-// ── 机构与主体 ──────────────────────────────────────────────────────────────────────────
-
-/**
- * 机构主题：id → 显示名、卡片上显示的标签（null 表示只用 entity:<id> 归类）、别名。
- * aliases 给结构抽取模型看；otherNames 是机构自己的其他称呼，把事实的主体对到发布方时也认它们。
- * 本站在意的是机构（教育部、共青团中央等）的政策与动向，不做具体高校的主题页。
- */
-export const ENTITIES: Record<string, { name: string; displayTag: string | null; aliases: string[]; otherNames?: string[] }> = {
-  moe: { name: "教育部", displayTag: "教育部", aliases: ["教育部", "中华人民共和国教育部"], otherNames: ["教育部办公厅", "教育部思想政治工作司"] },
-  gqt: { name: "共青团中央", displayTag: "共青团中央", aliases: ["共青团中央", "共青团", "团中央"], otherNames: ["共青团中央委员会"] },
-  propaganda: { name: "中央宣传部", displayTag: "中央宣传部", aliases: ["中央宣传部", "中共中央宣传部", "中宣部"] },
-  szw: { name: "全国高校思想政治工作网", displayTag: null, aliases: ["全国高校思想政治工作网", "高校思政网", "全国高校思政网"] },
-};
-
-/**
- * 身份词典：摘要和标题里出现的机构，必须在原文里也出现过，否则退回原标题、丢掉摘要（防止模型张冠李戴）。
- * 机构名一般不会被模型臆造，留空即可；确有需要时再按 ENTITIES 的 id 补。
- */
+export const ENTITIES: Record<string, { name: string; displayTag: string | null; aliases: string[]; otherNames?: string[] }> = { moe: { name: "教育部", displayTag: "教育部", aliases: ["教育部", "中华人民共和国教育部"], otherNames: ["教育部办公厅", "教育部思想政治工作司"] }, gqt: { name: "共青团中央", displayTag: "共青团中央", aliases: ["共青团中央", "共青团", "团中央"], otherNames: ["共青团中央委员会"] }, propaganda: { name: "中央宣传部", displayTag: "中央宣传部", aliases: ["中央宣传部", "中共中央宣传部", "中宣部"] }, szw: { name: "全国高校思想政治工作网", displayTag: null, aliases: ["全国高校思想政治工作网", "高校思政网", "全国高校思政网"] }, };
 export const IDENTITY_LEXICON: ReadonlyArray<{ id: string; name: string; patterns: RegExp[] }> = [];
-
-/** 这些域名上的文章，发布方就是对应的机构。 */
 export const PUBLISHER_DOMAINS: ReadonlyArray<{ entityId: string; domains: readonly string[] }> = [
   { entityId: "moe", domains: ["moe.gov.cn"] },
   { entityId: "gqt", domains: ["gqt.org.cn"] },
 ];
-
-/** 原文里的这些写法也算提到了对应机构。 */
 export const IDENTITY_CONTEXT_ALIASES: ReadonlyArray<{ entityId: string; pattern: RegExp }> = [];

@@ -3,11 +3,8 @@
 // know would otherwise fall back silently to the generic parse (menus and sentence fragments as
 // articles, dates never found).
 import type { SourceRow } from "./types.ts";
-
-// Rules applied in collect.ts to every kind read through collectSource.
 const PUBLISHER = ["publisherRole", "publisherUrlPrefixes"];
 const COLLECTED = [...PUBLISHER, "_aihot", "allowUrlPrefixes", "denyUrlPrefixes", "ingestNoiseFilter", "itemUrlPrefixRewrite", "sortByPublishedAt", "detail", "fetchPublicContent", "publishedAfter"];
-
 const KEYS: Record<SourceRow["kind"], string[]> = {
   rss: [...COLLECTED, "feedUrl", "summaryIsBody", "preserveUrlFragment", "allowCategories", "denyCategories"],
   web_list: [
@@ -19,13 +16,10 @@ const KEYS: Record<SourceRow["kind"], string[]> = {
     "titlePaths", "summaryPaths", "summaryIsBody", "authorPaths", "publishedAtPath", "publishedAtUnit", "publishedAtUtcOffset", "externalIdPath",
     "urlTemplate", "urlTemplateFallback", "rawDropKeys", "requireBoolean", "minNumeric",
   ],
-  // X accounts are mostly read in shards, which apply only these.
   x_search: [...PUBLISHER, "_aihot", "ingestNoiseFilter", "itemUrlPrefixRewrite", "query", "searchType"],
   mp_account: [...PUBLISHER, "wxid", "ghid", "nickname"],
   external: [...PUBLISHER],
 };
-
-// Objects with fixed keys (headers and bodyJson are request data, free-form).
 const NESTED: Record<string, string[]> = {
   _aihot: ["initialBackfillLimit", "initialBackfillMonths"],
   ingestNoiseFilter: ["dropMarkers", "dropMarkersTitleOnly", "keepIfMatches"],
@@ -37,20 +31,12 @@ const NESTED: Record<string, string[]> = {
     "titleSelector", "titleRegex", "titleAuthoritative", "summarySelector",
   ],
 };
-
-const VALUES: Record<string, string[]> = {
-  publisherRole: ["organization", "person"],
-  adapter: ["mimo_home"],
-  parseMode: ["html", "markdown", "docusaurus_changelog", "intercom_changelog"],
-};
-
+const VALUES: Record<string, string[]> = { publisherRole: ["organization", "person"], adapter: ["mimo_home"], parseMode: ["html", "markdown", "docusaurus_changelog", "intercom_changelog"], };
 function utcInstant(value: unknown): boolean {
   if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{3})?Z$/.test(value)) return false;
   const date = new Date(value);
   return Number.isFinite(date.getTime()) && date.toISOString() === (value.includes(".") ? value : value.replace(/Z$/, ".000Z"));
 }
-
-/** The config entries a source of this kind would ignore or cannot run, e.g. ["adapter=site_cards", "detail.titleFoo"]. */
 export function unsupportedConfig(kind: SourceRow["kind"], config: Record<string, unknown>): string[] {
   const allowed = new Set(KEYS[kind] ?? []);
   const out: string[] = [];
@@ -68,13 +54,10 @@ export function unsupportedConfig(kind: SourceRow["kind"], config: Record<string
   }
   return out;
 }
-
 export class UnsupportedConfig extends Error {
   readonly statusCode = 400;
 }
-
-/** Refuses a config with entries its kind does not implement (admin create, edit and preview). */
 export function assertSupportedConfig(kind: SourceRow["kind"], config: Record<string, unknown>): void {
   const bad = unsupportedConfig(kind, config);
   if (bad.length) throw new UnsupportedConfig(`不支持的配置项：${bad.join("、")}`);
-}
+}

@@ -10,25 +10,20 @@
 import { closeDb, sql } from "@aihot/backend/db";
 import { fetchDetail } from "@aihot/backend/sources/web-list";
 import type { SourceRow } from "@aihot/backend/sources/types";
-
 const apply = process.argv.includes("--apply");
 const tag = `refill:${new Date().toISOString().slice(0, 10)}`;
 const FUTURE_TOLERANCE_MS = 2 * 86_400_000;
-
 const sources = new Map<string, SourceRow>(
   (await sql<SourceRow[]>`
     SELECT id, name, kind, config, tier, participation_mode, first_party, interval_minutes, enabled, cursor, fail_count
     FROM sources WHERE id LIKE 'szw-%' OR id = 'gov-push-v150203'`).map((s) => [s.id, s]),
 );
-
 const rows = await sql<{ id: string; url: string; source_id: string; discovered_at: Date }[]>`
   SELECT a.id, a.url, a.source_id, a.discovered_at FROM articles a
   WHERE (a.source_id LIKE 'szw-%' OR a.source_id = 'gov-push-v150203')
     AND (a.published_at IS NULL OR (extract(epoch from a.published_at)::bigint % 86400 = 0))
   ORDER BY a.discovered_at DESC`;
-
 console.log(`思政网来源：${sources.size} 个；待补日期文章：${rows.length} 条\n`);
-
 let fixed = 0;
 let missed = 0;
 let skipped = 0;
@@ -61,7 +56,6 @@ for (const r of rows) {
   fixed += 1;
   console.log(`  ${apply ? "已补" : "可补"} ${publishedAt.toISOString()}  ${r.url}`);
 }
-
 console.log(`\n${apply ? "已写入" : "预计可补"} ${fixed} 条；取不到日期 ${missed} 条；跳过 ${skipped} 条。`);
 if (!apply) console.log("确认后加 --apply 执行：node --env-file-if-exists=.env scripts/refill-publication-dates.ts --apply");
 console.log("写库后 worker 的 sweep 会在几分钟内重新评估并发布。");

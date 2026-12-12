@@ -7,13 +7,7 @@
 // 4. A request whose outcome is unknown (timeout after sending, crash mid-flight) is not re-sent by the
 //    caller. ops.recover releases it once after 30 minutes (operations/recover.ts), so a lost answer
 //    costs at most one repeat; after that it waits for the admin.
-import { sql, type Db } from "../db.ts";
-import { sha256, stableJson } from "../lib/ids.ts";
-import { shutdownSignal } from "../lib/shutdown.ts";
-
-/** The text of a spent budget's error; with `%` for both parts it is the LIKE pattern that finds every saved one. */
 export const budgetMessage = (service: string, window: string) => `Budget for ${service} exhausted (${window})`;
-
 export class BudgetExceededError extends Error {
   readonly service: string;
   readonly retryAfterSeconds: number;
@@ -23,9 +17,7 @@ export class BudgetExceededError extends Error {
     this.retryAfterSeconds = retryAfterSeconds;
   }
 }
-
 export class ReceiptBusyError extends Error {}
-
 export class ReceiptUnknownError extends Error {
   readonly receiptId: number;
   constructor(receiptId: number, message: string, options?: ErrorOptions) {
@@ -33,8 +25,6 @@ export class ReceiptUnknownError extends Error {
     this.receiptId = receiptId;
   }
 }
-
-/** Raised by a call when the provider clearly did not accept (and will not bill) the request. */
 export class ProviderRejectedError extends Error {
   readonly status: number | null;
   readonly retryable: boolean;
@@ -44,49 +34,35 @@ export class ProviderRejectedError extends Error {
     this.retryable = retryable;
   }
 }
-
-/**
- * The HTTP rule for every provider: an answer outside 2xx means the request was not taken. Rate limits
- * and server errors may pass; any other status is a refusal the same request would meet again.
- */
 export function assertAccepted(service: string, status: number, body: string): void {
   if (status >= 200 && status < 300) return;
   throw new ProviderRejectedError(`${service} HTTP ${status}: ${body.slice(0, 500)}`, status, status === 429 || status >= 500);
 }
-
 export interface CallOutcome {
   response: unknown;
   requestId?: string | null;
   usage?: Record<string, unknown> | null;
   cost?: { amount: number; currency: string; basis: "actual" | "estimated" } | null;
 }
-
 export interface ReceiptRequest {
   service: string;
   model?: string | null;
   purpose: string;
   subject?: string | null;
-  /** Everything that determines the output. Hashed into the logical key; only a redacted summary is stored. */
   identity: unknown;
-  /** Stored for diagnosis; must not contain secrets. */
   requestSummary?: Record<string, unknown>;
-  /** Distinguishes an explicit re-run (e.g. admin "re-evaluate") from recovery of the same request. */
   attemptTag?: string;
 }
-
 export interface ReceiptResult {
   receiptId: number;
   response: unknown;
   reused: boolean;
 }
-
 const PENDING_STALE_MS = 10 * 60 * 1000;
-
 export function logicalKeyFor(req: ReceiptRequest): string {
   const identity = sha256(stableJson(req.identity));
   return [req.service, req.purpose, req.model ?? "-", identity, req.attemptTag ?? "0"].join(":");
 }
-
 interface ReceiptRow {
   id: number;
   status: string;
@@ -94,12 +70,10 @@ interface ReceiptRow {
   created_at: Date;
   updated_at: Date;
 }
-
 async function checkBudget(tx: Db, service: string): Promise<void> {
   const [budget] = await tx<{ per_minute: number; per_hour: number; per_day: number }[]>`
     SELECT per_minute, per_hour, per_day FROM budgets WHERE service = ${service}`;
-  if (!budget) return; // default rows come with the migrations; a service an operator removed is unlimited
-  // Every request sent counts, retries of the same logical request included.
+  if (!budget) return;
   const [counts] = await tx<{ minute: number; hour: number; day: number }[]>`
     SELECT
       count(*) FILTER (WHERE started_at > now() - interval '1 minute') AS minute,
@@ -115,22 +89,13 @@ async function checkBudget(tx: Db, service: string): Promise<void> {
   if (c.hour >= budget.per_hour) throw new BudgetExceededError(service, "hour", 600);
   if (c.day >= budget.per_day) throw new BudgetExceededError(service, "day", 3600);
 }
-
-/**
- * Runs a paid request at most once per logical key and returns its raw response.
- * The caller parses the response and commits business results, then calls completeReceipt.
- */
 export async function paidRequest(req: ReceiptRequest, call: () => Promise<CallOutcome>): Promise<ReceiptResult> {
   const logicalKey = logicalKeyFor(req);
-
   const claimed = await sql.begin(async (tx) => {
-    // Serialise budget checks per service so concurrent workers cannot overshoot.
     await tx`SELECT pg_advisory_xact_lock(hashtext(${"budget:" + req.service}))`;
     const [existing] = await tx<ReceiptRow[]>`
       SELECT id, status, response, created_at, updated_at FROM receipts WHERE logical_key = ${logicalKey} FOR UPDATE`;
     if (existing?.status === "received" || existing?.status === "completed") return { kind: "reuse" as const, row: existing };
-    // Finish business writes from saved answers during shutdown, but never reserve or send the
-    // next paid page/batch. An answer already in flight still saves below, without this check.
     shutdownSignal.signal.throwIfAborted();
     if (existing) {
       if (existing.status === "pending") {
@@ -139,7 +104,6 @@ export async function paidRequest(req: ReceiptRequest, call: () => Promise<CallO
         return { kind: "unknown" as const, row: existing };
       }
       if (existing.status === "unknown") return { kind: "unknown" as const, row: existing };
-      // failed: the provider did not take the request, or its answer was unusable; a new attempt is allowed.
       await checkBudget(tx, req.service);
       const [r] = await tx<{ attempts: number }[]>`
         UPDATE receipts SET status = 'pending', attempts = attempts + 1, error = NULL, updated_at = now() WHERE id = ${existing.id} RETURNING attempts`;
@@ -155,13 +119,11 @@ export async function paidRequest(req: ReceiptRequest, call: () => Promise<CallO
     const attemptId = await startAttempt(tx, row!.id, 1, req);
     return { kind: "call" as const, id: row!.id, attemptId };
   });
-
   if (claimed.kind === "reuse") return { receiptId: claimed.row.id, response: claimed.row.response, reused: true };
   if (claimed.kind === "busy") throw new ReceiptBusyError(`Receipt ${claimed.row.id} is in flight`);
   if (claimed.kind === "unknown") {
     throw new ReceiptUnknownError(claimed.row.id, `Receipt ${claimed.row.id} has an unknown outcome; it is released once automatically, then from the admin`);
   }
-
   const { id: receiptId, attemptId } = claimed;
   const started = Date.now();
   let outcome: CallOutcome;
@@ -169,17 +131,11 @@ export async function paidRequest(req: ReceiptRequest, call: () => Promise<CallO
     outcome = await call();
   } catch (error) {
     const status = error instanceof ProviderRejectedError ? "failed" : "unknown";
-    // "unknown": the request may have reached the provider (timeout, reset): do not re-send automatically.
     const message = (error instanceof ProviderRejectedError ? error.message : String(error)).slice(0, 2000);
-    await sql.begin(async (tx) => {
-      await tx`UPDATE receipts SET status = ${status}, error = ${message}, updated_at = now() WHERE id = ${receiptId}`;
-      await tx`UPDATE receipt_attempts SET status = ${status}, error = ${message}, latency_ms = ${Date.now() - started}, finished_at = now() WHERE id = ${attemptId}`;
-    });
-    // The first transport failure needs the same durable identity as a later unknown-result retry.
+    await sql.begin(async (tx) => { await tx`UPDATE receipts SET status = ${status}, error = ${message}, updated_at = now() WHERE id = ${receiptId}`; await tx`UPDATE receipt_attempts SET status = ${status}, error = ${message}, latency_ms = ${Date.now() - started}, finished_at = now() WHERE id = ${attemptId}`; });
     if (status === "unknown") throw new ReceiptUnknownError(receiptId, message, { cause: error });
     throw error;
   }
-
   await sql.begin(async (tx) => {
     await tx`
       UPDATE receipts SET
@@ -202,27 +158,19 @@ export async function paidRequest(req: ReceiptRequest, call: () => Promise<CallO
   });
   return { receiptId, response: outcome.response, reused: false };
 }
-
 async function startAttempt(tx: Db, receiptId: number, attempt: number, req: ReceiptRequest): Promise<number> {
   const [row] = await tx<{ id: number }[]>`
     INSERT INTO receipt_attempts (receipt_id, attempt, service, model, status) VALUES (${receiptId}, ${attempt}, ${req.service}, ${req.model ?? null}, 'pending')
     RETURNING id`;
   return row!.id;
 }
-
 async function markUnknown(tx: Db, receiptId: number, reason: string) {
   await tx`UPDATE receipts SET status = 'unknown', error = ${reason}, updated_at = now() WHERE id = ${receiptId}`;
   await tx`UPDATE receipt_attempts SET status = 'unknown', error = ${reason}, finished_at = now() WHERE receipt_id = ${receiptId} AND status = 'pending'`;
 }
-
-/**
- * Placeholders left behind by a process that stopped mid-request (crash, kill) become "unknown", so
- * they are released like any other unknown outcome even when nothing retries them.
- */
 export async function markStalePendingReceipts(): Promise<number> {
   const reason = "placeholder went stale without a recorded result";
   return sql.begin(async (tx) => {
-    // Recheck status and age when the row lock is acquired: a response may commit while we wait.
     const stale = await tx<{ id: number }[]>`
       UPDATE receipts SET status = 'unknown', error = ${reason}, updated_at = now()
       WHERE status = 'pending' AND updated_at < ${new Date(Date.now() - PENDING_STALE_MS)} RETURNING id`;
@@ -233,23 +181,52 @@ export async function markStalePendingReceipts(): Promise<number> {
     return stale.length;
   });
 }
-
-/**
- * Releases an unknown receipt: marked failed, so the next attempt of its request calls again (who
- * releases and when: operations/recover.ts). Null when the receipt is not, or no longer, unknown.
- */
 export async function releaseUnknownReceipt(db: Db, id: number, error: string): Promise<{ subject: string | null; purpose: string } | null> {
   const [released] = await db<{ subject: string | null; purpose: string }[]>`
     UPDATE receipts SET status = 'failed', error = ${error}, updated_at = now() WHERE id = ${id} AND status = 'unknown' RETURNING subject, purpose`;
   if (released) await db`UPDATE receipt_attempts SET status = 'failed', error = ${error} WHERE receipt_id = ${id} AND status = 'unknown'`;
   return released ?? null;
 }
-
 export async function completeReceipt(db: Db, receiptId: number): Promise<void> {
   await db`UPDATE receipts SET status = 'completed', completed_at = coalesce(completed_at, now()), updated_at = now() WHERE id = ${receiptId}`;
 }
-
-/** Marks a received response that could not be used (e.g. unparsable) so a fresh attempt can be made. */
 export async function rejectReceivedResponse(receiptId: number, reason: string): Promise<void> {
   await sql`UPDATE receipts SET status = 'failed', error = ${reason.slice(0, 2000)}, updated_at = now() WHERE id = ${receiptId}`;
 }
+// AI生成
+// Jina Reader (r.jina.ai): browser-rendered page text. Paid per request, reached through the egress
+// proxy, always behind receipts and the per-minute/hour/day budget (any zero stops it).
+const CONTENT = "\nMarkdown Content:\n";
+export async function jinaRead(
+  targetUrl: string,
+  opts: { purpose: string; subject: string; format?: "markdown" | "html"; cacheToleranceSeconds?: number; perRead?: boolean },
+): Promise<{ markdown: string; raw: string; receiptId: number }> {
+  const key = credential("collectors", "JINA_API_KEY");
+  if (!key) throw new Error("JINA_API_KEY is not configured");
+  const base = (credential("collectors", "JINA_BASE_URL") ?? "https://r.jina.ai").replace(/\/$/, "");
+  const tolerance: Record<string, string> = Number.isInteger(opts.cacheToleranceSeconds) && opts.cacheToleranceSeconds! >= 0 ? { "x-cache-tolerance": String(opts.cacheToleranceSeconds) } : {};
+  const now = new Date().toISOString();
+  const day = opts.perRead ? now : now.slice(0, 10);
+  const receipt = await paidRequest(
+    { service: "jina", model: null, purpose: opts.purpose, subject: opts.subject, identity: { url: targetUrl, day, format: opts.format ?? "markdown" }, requestSummary: { url: targetUrl } },
+    async () => {
+      const res = await guardedFetch(`${base}/${targetUrl}`, {
+        headers: { authorization: `Bearer ${key}`, "x-return-format": opts.format ?? "markdown", accept: "text/plain", ...tolerance },
+        timeoutMs: 60_000,
+        maxBytes: 6 * 1024 * 1024,
+      });
+      const text = res.text();
+      assertAccepted("jina", res.status, text);
+      const tokens = Number(res.headers.get("x-usage-tokens")) || null;
+      const cost = tokens ? { amount: (tokens / 1e6) * 0.36, currency: "CNY", basis: "estimated" as const } : null;
+      return { response: { text: text.slice(0, 2_000_000), status: res.status }, requestId: res.headers.get("x-request-id"), usage: { bytes: res.body.length, tokens }, cost };
+    },
+  );
+  const raw = String((receipt.response as { text?: string })?.text ?? "");
+  const at = raw.indexOf(CONTENT);
+  return { markdown: (at < 0 ? raw : raw.slice(at + CONTENT.length)).trim(), raw, receiptId: receipt.receiptId };
+}
+import { sql, type Db } from "../db.ts";
+import { sha256, shutdownSignal, stableJson } from "../lib/ids.ts";
+import { credential } from "../config.ts";
+import { guardedFetch } from "../lib/http-fetch.ts";

@@ -1,6 +1,4 @@
-// AI生成
-// Minimal Markdown → HTML for our own static site copy (legal pages, about, agent guide).
-// Trusted input only: never used for third-party content.
+import { siteUrl } from "./seo";
 
 function esc(s: string): string {
   return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
@@ -108,4 +106,20 @@ export function parseCopyFile(md: string, firstSection = /^## /m): CopyDocument 
   const intro = introMatch ? introMatch[1]!.replace(/^>\s?/gm, "").replace(/\n/g, "").trim() : null;
   const start = md.search(firstSection);
   return { title, meta, intro, body: start >= 0 ? md.slice(start) : md };
+}
+
+// AI生成
+// Prepare one verbatim document; each route imports only its own published copy.
+
+
+
+function stripPageNotes(body: string): string {
+  return body.replace(/^页脚[^\n]*$/gm, "").trim();
+}
+
+export function prepareCopy(md: string, firstSection?: RegExp) {
+  const doc = parseCopyFile(md, firstSection);
+  const footerLine = /^页脚[：:](.+)$/m.exec(doc.body)?.[1]?.trim() ?? null;
+  doc.body = stripPageNotes(doc.body);
+  return { doc, rendered: renderMarkdown(doc.body, siteUrl()), footerLine };
 }

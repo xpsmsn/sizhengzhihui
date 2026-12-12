@@ -1,40 +1,27 @@
 // AI生成
 // Article body extraction: readable text from the article page, or "unconfirmed" — never a wrong body.
 // Jina Reader is the budgeted fallback for pages that only render in a browser.
-import { Readability } from "@mozilla/readability";
-import { parseHTML } from "linkedom";
-import { sql } from "../db.ts";
-import { guardedFetch } from "../lib/http-fetch.ts";
-import { stripTags } from "../lib/text.ts";
-import { isVideoPageUrl } from "../lib/video-url.ts";
-import { jinaRead } from "../providers/jina.ts";
-import { BudgetExceededError } from "../providers/receipts.ts";
-import { getArticle } from "../providers/socialdata.ts";
-import { articleUtcOffset, parseLooseDate } from "../sources/dates.ts";
-import type { SourceRow } from "../sources/types.ts";
-import { onlyXArticleLink, xArticleText } from "../sources/x.ts";
-import { sanitizeBody, trimTrailingChrome } from "./sanitize.ts";
-import { contentHash, fillPublicationTime, reviseMaterial } from "./materials.ts";
-import { markdownBody } from "./markdown.ts";
-
+import * as cheerio from "cheerio";
+import TurndownService from "turndown";
 export interface ExtractedBody {
   html: string;
   text: string;
   images: Array<{ kind: "image"; url: string; width: number | null; height: number | null }>;
-  via: "readability" | "jina";
-  /** The page's publication metadata; neither modification time nor dates mentioned in its prose. */
+  via: "readability" | "container" | "jina";
   publishedAt?: Date | null;
 }
-
 const MIN_BODY_CHARS = 200;
-
-/**
- * Readability leaves out what an inline style hides, but compares style.display and style.visibility
- * literally, and linkedom keeps the author's case and "!important" in them. A style that sets either is
- * reduced to what a browser applies: names and keywords in any case, an important declaration over a
- * later plain one, else the last. The nodes stay in place: Readability restores noscript images beside
- * their hidden placeholders, and drops every style from the body afterwards.
- */
+const ARTICLE_CONTAINERS = [
+  ".TRS_Editor", "#UCAP-CONTENT", "#zoom", ".xl_content", ".article-content", ".articleContent", "#article-content", ".detail-content",
+];
+function containerHtml(document: ReturnType<typeof parseHTML>["document"]): string | null {
+  for (const selector of ARTICLE_CONTAINERS) {
+    const found = document.querySelector(selector);
+    const html = found?.innerHTML ?? "";
+    if (html.trim()) return html;
+  }
+  return null;
+}
 function settleInlineVisibility(document: ReturnType<typeof parseHTML>["document"]) {
   for (const el of document.querySelectorAll("[style]")) {
     const style = el.getAttribute("style") ?? "";
@@ -52,8 +39,6 @@ function settleInlineVisibility(document: ReturnType<typeof parseHTML>["document
     el.setAttribute("style", [...applied].map(([name, { value }]) => `${name}:${value}`).join(";"));
   }
 }
-
-/** A publication time the page prints without a zone is read in utcOffset (the source's articleUtcOffset). */
 export function readable(html: string, url: string, utcOffset?: string): ExtractedBody | null {
   if (isVideoPageUrl(url)) return null;
   const { document } = parseHTML(html);
@@ -62,12 +47,14 @@ export function readable(html: string, url: string, utcOffset?: string): Extract
     base.setAttribute("href", url);
     document.head?.appendChild(base);
   } catch {
-    // no head
   }
   settleInlineVisibility(document);
+  const container = containerHtml(document);
   const article = new Readability(document as unknown as ConstructorParameters<typeof Readability>[0], { charThreshold: MIN_BODY_CHARS, keepClasses: false }).parse();
-  if (!article?.content) return null;
-  const clean = trimTrailingChrome(sanitizeBody(article.content, url));
+  const fromContainer = container !== null && stripTags(container).length >= MIN_BODY_CHARS;
+  const source = fromContainer ? container! : article?.content;
+  if (!source) return null;
+  const clean = cleanBody(source, url);
   const text = stripTags(clean);
   if (text.length < MIN_BODY_CHARS) return null;
   const images: ExtractedBody["images"] = [];
@@ -77,9 +64,8 @@ export function readable(html: string, url: string, utcOffset?: string): Extract
     images.push({ kind: "image", url: m[1]!.replace(/&amp;/g, "&"), width: w ? Number(w[1]) : null, height: h ? Number(h[1]) : null });
     if (images.length >= 12) break;
   }
-  return { html: clean, text, images, via: "readability", publishedAt: parseLooseDate(article.publishedTime, utcOffset) };
+  return { html: clean, text, images, via: fromContainer ? "container" : "readability", publishedAt: parseLooseDate(article?.publishedTime, utcOffset) };
 }
-
 export async function extractFromUrl(url: string, subject: string, utcOffset?: string): Promise<ExtractedBody | null> {
   if (isVideoPageUrl(url)) return null;
   try {
@@ -91,7 +77,6 @@ export async function extractFromUrl(url: string, subject: string, utcOffset?: s
       if (got) return got;
     }
   } catch {
-    // fall through to Jina
   }
   try {
     const page = await jinaRead(url, { purpose: "body_fallback", subject });
@@ -104,8 +89,6 @@ export async function extractFromUrl(url: string, subject: string, utcOffset?: s
     throw error;
   }
 }
-
-/** Ordinary article pages; player pages have no article body, and social posts arrive separately. */
 export function pageFetchable(url: string, sourceKind: string): boolean {
   if (sourceKind === "x_search" || sourceKind === "mp_account" || isVideoPageUrl(url)) return false;
   try {
@@ -115,19 +98,15 @@ export function pageFetchable(url: string, sourceKind: string): boolean {
     return false;
   }
 }
-
-/** Fetches and stores the body of one article. Unconfirmed bodies are recorded as such. */
 export async function extractArticleBody(articleId: string): Promise<"ok" | "unconfirmed" | "skipped"> {
-  const [a] = await sql<{ id: string; url: string; body_status: string; revision: number; x_post: { tweetId?: string } | null; config: SourceRow["config"] }[]>`
-    SELECT a.id, a.url, a.body_status, a.revision, a.x_post, s.config
+  const [a] = await sql<{ id: string; url: string; body_status: string; revision: number; config: SourceRow["config"] }[]>`
+    SELECT a.id, a.url, a.body_status, a.revision, s.config
     FROM articles a JOIN sources s ON s.id = a.source_id WHERE a.id = ${articleId}`;
   if (!a || a.body_status === "ok") return "skipped";
-  if (a.x_post?.tweetId) return extractXArticle(a.id, a.x_post.tweetId, a.revision);
   const got = await extractFromUrl(a.url, `article:${a.id}`, articleUtcOffset(a.config));
   if (!got) {
     return markUnconfirmed(articleId, a.revision);
   }
-  // The body is new content: a new revision, so an analysis of the body-less input counts as stale.
   return sql.begin(async (tx) => {
     const [row] = await tx<{ title: string; excerpt: string | null; content_hash: string | null }[]>`
       SELECT title, excerpt, content_hash FROM articles
@@ -139,55 +118,80 @@ export async function extractArticleBody(articleId: string): Promise<"ok" | "unc
       await tx`UPDATE articles SET body_status = 'ok', updated_at = now() WHERE id = ${articleId}`;
       return "ok";
     }
-    await reviseMaterial(tx, articleId, {
-      set: sql`body_html = ${got.html}, body_text = ${got.text}, body_status = 'ok',
-        media = CASE WHEN jsonb_array_length(media) = 0 THEN ${sql.json(got.images as never)}::jsonb ELSE media END`,
-      hash, title: row.title, bodyText: got.text,
-    });
+    await reviseMaterial(tx, articleId, { set: sql`body_html = ${got.html}, body_text = ${got.text}, body_status = 'ok', media = CASE WHEN jsonb_array_length(media) = 0 THEN ${sql.json(got.images as never)}::jsonb ELSE media END`, hash, title: row.title, bodyText: got.text, });
     return "ok";
   });
 }
-
 async function markUnconfirmed(articleId: string, revision: number): Promise<"unconfirmed" | "skipped"> {
   const rows = await sql`UPDATE articles SET body_status = 'unconfirmed', updated_at = now()
     WHERE id = ${articleId} AND revision = ${revision} AND body_status <> 'ok' RETURNING id`;
   return rows.length ? "unconfirmed" : "skipped";
 }
-
-/**
- * The X Article a post published (SocialData, paid, by the post's own id). The article joins the
- * post's body as a new revision; a post that is only the article's link takes the article's title.
- * No article (the link points at someone else's, or X has none) leaves the post "unconfirmed", and
- * the judging steps are told the article was not fetched.
- */
-async function extractXArticle(articleId: string, tweetId: string, revision: number): Promise<"ok" | "unconfirmed" | "skipped"> {
-  const found = await getArticle(tweetId, { purpose: "x_article", subject: `article:${articleId}` });
-  const got = found ? xArticleText(found) : null;
-  if (!got) {
-    return markUnconfirmed(articleId, revision);
-  }
-  return sql.begin(async (tx) => {
-    const [row] = await tx<{ title: string; excerpt: string | null; body_text: string | null; x_post: { text?: string } | null; x_article: { title?: string | null; text?: string } | null }[]>`
-      SELECT title, excerpt, body_text, x_post, x_article FROM articles
-      WHERE id = ${articleId} AND revision = ${revision} AND body_status <> 'ok' FOR UPDATE`;
-    if (!row) return "skipped";
-    const block = (a: { title?: string | null; text?: string } | null) => (a ? [a.title ? `# ${a.title}` : "", a.text ?? ""].filter(Boolean).join("\n\n") : "");
-    // The post's own text, without an article appended by an earlier extraction (an admin re-run
-    // extracts again from the post; appending once more would repeat the article).
-    const previous = block(row.x_article);
-    let base = row.body_text ?? "";
-    if (previous && base.endsWith(previous)) base = base.slice(0, -previous.length).replace(/\s+$/, "");
-    const title = got.title && onlyXArticleLink(row.x_post?.text) ? got.title : row.title;
-    const bodyText = [base, block(got)].filter(Boolean).join("\n\n");
-    if (bodyText === row.body_text && title === row.title) {
-      // The same article again: nothing new, no new revision.
-      await tx`UPDATE articles SET body_status = 'ok', x_article = ${tx.json(got as never)}, updated_at = now() WHERE id = ${articleId}`;
-      return "ok";
-    }
-    await reviseMaterial(tx, articleId, {
-      set: sql`title = ${title}, body_text = ${bodyText}, x_article = ${sql.json(got as never)}, body_status = 'ok'`,
-      hash: contentHash({ title, bodyText, excerpt: row.excerpt }), title, bodyText,
-    });
-    return "ok";
-  });
+// AI生成
+const turndown = new TurndownService({ headingStyle: "atx", codeBlockStyle: "fenced", bulletListMarker: "-" });
+turndown.keep(["sup", "sub", "u", "mark", "dl", "video"]);
+turndown.addRule("strikethrough", { filter: ["del", "s"], replacement: (content) => `~~${content}~~` });
+turndown.addRule("table", {
+  filter: "table",
+  replacement: (_content, node) => {
+    const html = (node as unknown as { outerHTML: string }).outerHTML;
+    const $ = cheerio.load(html, null, false);
+    const table = $("table").first();
+    const rows = table.find("tr").toArray();
+    if (!rows.length) return `\n\n${html}\n\n`;
+    const width = $(rows[0]!).children("th, td").length;
+    const complex = table.find("table, [rowspan], [colspan], pre, ul, ol, dl").length > 0 ||
+      !width || $(rows[0]!).children("th").length !== width ||
+      rows.some((row) => $(row).children("th, td").length !== width);
+    if (complex) return `\n\n${html}\n\n`;
+    const cells = (row: (typeof rows)[number]) => $(row).children("th, td").toArray().map((cell) =>
+      turndown.turndown($(cell).html() ?? "").trim().replace(/\|/g, "\\|").replace(/\s*\n\s*/g, "<br>"));
+    const line = (values: string[]) => `| ${values.join(" | ")} |`;
+    const align = $(rows[0]!).children("th").toArray().map((cell) => { const value = $(cell).attr("align"); return value === "right" ? "---:" : value === "center" ? ":---:" : value === "left" ? ":---" : "---"; });
+    const caption = table.children("caption").html();
+    return `\n\n${caption ? `${turndown.turndown(caption)}\n\n` : ""}${[line(cells(rows[0]!)), line(align), ...rows.slice(1).map((row) => line(cells(row)))].join("\n")}\n\n`;
+  },
+});
+export function bodyToMarkdown(html: string, baseUrl?: string): string {
+  return turndown.turndown(sanitizeBody(html, baseUrl)).trim();
 }
+export function markdownBody(markdown: string, url: string): string {
+  const page = new URL(url);
+  const openaiArticle = page.hostname === "openai.com" && page.pathname.startsWith("/index/");
+  if (openaiArticle) {
+    markdown = markdown.replace(/_\[_([^\]\n]+?)_([\u2060\s]*\(opens in a new window\))\]\((https?:\/\/[^\s)]+)\)_/g, " [$1$2]($3)");
+  }
+  let html = marked.parse(markdown, { async: false, gfm: true });
+  if (openaiArticle) {
+    const $ = cheerio.load(html, null, false);
+    const title = $("h1").first();
+    if (title.length) title.prevAll().remove();
+    $("ul").filter((_, list) => {
+      const links = $(list).find("a");
+      return links.length > 0 && !$(list).clone().find("a").remove().end().text().trim()
+        && links.toArray().every((link) => { const target = URL.parse($(link).attr("href") ?? "", url); if (!target) return false; return target.origin === page.origin && target.pathname === page.pathname && !!target.hash; });
+    }).each((_, list) => {
+      const previous = $(list).prev("p");
+      if (previous.text().trim() === $(list).find("a").first().text().trim()) previous.remove();
+      $(list).remove();
+    });
+    const footer = $("h2, h3").filter((_, h) => /^(?:Keep reading|Continue reading)$/i.test($(h).text().trim())).first();
+    if (footer.next().find('a[href="https://openai.com/news/"]').length) {
+      footer.nextAll().remove();
+      footer.remove();
+    }
+    html = $.html();
+  }
+  return cleanBody(html, url);
+}
+import { Readability } from "@mozilla/readability";
+import { parseHTML } from "linkedom";
+import { sql } from "../db.ts";
+import { guardedFetch } from "../lib/http-fetch.ts";
+import { isVideoPageUrl, stripTags } from "../lib/text.ts";
+import { BudgetExceededError, jinaRead } from "../providers/receipts.ts";
+import { articleUtcOffset, parseLooseDate } from "../sources/dates.ts";
+import type { SourceRow } from "../sources/types.ts";
+import { contentHash, fillPublicationTime, reviseMaterial } from "./materials.ts";
+import { marked } from "marked";
+import { cleanBody, sanitizeBody } from "./sanitize.ts";

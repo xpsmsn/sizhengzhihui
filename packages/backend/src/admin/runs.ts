@@ -2,18 +2,8 @@
 // Runs view: task timeline, queue backlog, source lag, error classes, process
 // heartbeats, and the receipts and deliveries whose outcome needs an operator (resolved in
 // operations/recover.ts and notify/deliver.ts).
-import type { AdminRuns, BeforeJson } from "@aihot/contracts/admin";
-import { sql } from "../db.ts";
-import type { Heartbeat } from "../operations/heartbeat.ts";
-import { audit } from "../audit.ts";
-import { failureGroupSql, requeueFailed } from "../jobs/content.ts";
-import { groupingOverview, waitingSelectedNews } from "../operations/grouping.ts";
-import { serverModules } from "../modules.ts";
-
 const STALE_HEARTBEAT_MS = 3 * 60_000;
-
 type Runs = BeforeJson<AdminRuns>;
-
 export async function runsOverview(): Promise<Runs> {
   const [
     heartbeats,
@@ -69,7 +59,6 @@ export async function runsOverview(): Promise<Runs> {
     sql<Runs["ingest"]>`SELECT client, kind, status, left(error, 200) AS error, summary, created_at FROM ingest_events ORDER BY created_at DESC, id DESC LIMIT 20`,
     waitingSelectedNews(),
   ]);
-  // Articles waiting to retry after a passing provider problem (they are not failed).
   const [retrying] = await sql<{ n: number; next: Date | null }[]>`
     SELECT count(*)::int AS n, min(processing_retry_at) AS next FROM articles WHERE processing_state = 'new' AND processing_attempts > 0`;
   const now = Date.now();
@@ -95,11 +84,37 @@ export async function runsOverview(): Promise<Runs> {
     modules: Object.fromEntries(await Promise.all(serverModules().flatMap((m) => (m.admin?.runs ? [m.admin.runs().then((part) => [m.name, part] as const)] : [])))),
   };
 }
-
-/** Failed articles (one failure group, or all of the last 30 days) back into processing. */
 export async function requeueFailedArticles(input: { group: string | null; reason: string }, actor: string) {
   if (!input.reason?.trim()) throw new Error("reason is required");
   const result = await requeueFailed(input.group);
   await audit(actor, "processing.requeue", input.group ? `failure:${input.group.slice(0, 80)}` : "failure:all", input.reason, null, result);
   return result;
 }
+// AI生成
+// 采集健康一屏（管理台“采集健康”页）。漏采判定与排程状态在 sources/schedules.ts（漏采告警也读那里）。
+type View = BeforeJson<AdminCollectionHealth>;
+const healthRow = (s: SourceHealthRow): BeforeJson<AdminSourceHealthRow> => s;
+export async function collectionHealth(): Promise<View> {
+  const now = new Date();
+  const [groups, schedules, flow, proc, queue, hb] = await Promise.all([
+    sourceHealth(now.getTime()),
+    sourceSchedules(),
+    sql<{ last: Date | null; n24: number }[]>`
+      SELECT max(discovered_at) AS last, count(*) FILTER (WHERE discovered_at > now() - interval '24 hours')::int AS n24 FROM articles`,
+    sql<{ waiting: number; failed: number }[]>`
+      SELECT count(*) FILTER (WHERE processing_state = 'new')::int AS waiting,
+             count(*) FILTER (WHERE processing_state = 'failed')::int AS failed FROM articles`,
+    sql<{ n: number }[]>`
+      SELECT count(*)::int AS n FROM pgboss.job WHERE state IN ('created', 'retry') AND start_after <= now()`,
+    sql<{ updated_at: Date }[]>`SELECT updated_at FROM settings WHERE key = 'heartbeat.worker'`,
+  ]);
+  return { now, overview: { lastDiscoveredAt: flow?.[0]?.last ?? null, discovered24h: flow?.[0]?.n24 ?? 0, processingNew: proc?.[0]?.waiting ?? 0, processingFailed: proc?.[0]?.failed ?? 0, queueWaiting: queue?.[0]?.n ?? 0, heartbeatWorkerAt: hb?.[0]?.updated_at ?? null, }, groups: groups.map((g) => ({ mode: g.mode, name: g.name, sources: g.sources.map(healthRow), failing: g.failing.map((s) => s.id), unstable: g.unstable.map((s) => s.id), silent: g.silent.map((s) => s.id), quality: g.quality.map((s) => s.id), detailFailures: g.detailFailures.map((s) => s.id), })), overdue: overdueSources(schedules, now.getTime()), };
+}
+import type { AdminCollectionHealth, AdminRuns, AdminSourceHealthRow, BeforeJson } from "@aihot/contracts/admin";
+import { sql } from "../db.ts";
+import { groupingOverview, waitingSelectedNews, type Heartbeat } from "../operations/recover.ts";
+import { audit } from "../audit.ts";
+import { failureGroupSql, requeueFailed } from "../jobs/content.ts";
+import { serverModules } from "../modules.ts";
+import { sourceHealth, type SourceHealthRow } from "../sources/health.ts";
+import { overdueSources, sourceSchedules } from "../sources/schedules.ts";

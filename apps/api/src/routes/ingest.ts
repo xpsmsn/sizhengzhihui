@@ -6,10 +6,7 @@ import { timingSafeEqual } from "node:crypto";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { credential } from "@aihot/backend/config";
 import { IngestError, ingestItems } from "@aihot/backend/ingest/items";
-
 const PLACEHOLDER = /^(|changeme|change-me|placeholder|xxx+|todo|test|dev|your[-_]?token.*)$/i;
-
-/** Constant-time check; an empty or placeholder server token rejects everything. */
 export function authorized(req: FastifyRequest): boolean {
   const expected = credential("auth", "INGEST_TOKEN") ?? "";
   if (PLACEHOLDER.test(expected) || expected.length < 16) return false;
@@ -18,8 +15,6 @@ export function authorized(req: FastifyRequest): boolean {
   const b = Buffer.from(expected);
   return a.length === b.length && timingSafeEqual(a, b);
 }
-
-/** Pushes per client and minute (INGEST_RATE_LIMIT); 0 leaves the limit to a proxy in front. */
 const RATE_LIMIT = Math.max(0, Math.floor(Number(process.env.INGEST_RATE_LIMIT) || 0));
 const windows = new Map<string, number[]>();
 function limited(key: string, perMinute: number): boolean {
@@ -30,11 +25,9 @@ function limited(key: string, perMinute: number): boolean {
   windows.set(key, list);
   return false;
 }
-
 export function unauthorized(reply: FastifyReply) {
   return reply.code(401).header("Cache-Control", "no-store").type("text/plain; charset=utf-8").send("Unauthorized");
 }
-
 export function registerIngest(app: FastifyInstance) {
   app.post("/api/ingest/items", async (req, reply) => {
     reply.header("Cache-Control", "no-store");

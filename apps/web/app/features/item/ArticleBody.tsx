@@ -1,11 +1,22 @@
-// AI生成
+import { useEffect, useRef, useState } from "react";
+import { Lightbox, type LightboxImage } from "../../components/ui/overlays";
+import hljs from "highlight.js/lib/core";
+import bash from "highlight.js/lib/languages/bash";
+import css from "highlight.js/lib/languages/css";
+import javascript from "highlight.js/lib/languages/javascript";
+import json from "highlight.js/lib/languages/json";
+import markdown from "highlight.js/lib/languages/markdown";
+import python from "highlight.js/lib/languages/python";
+import sql from "highlight.js/lib/languages/sql";
+import typescript from "highlight.js/lib/languages/typescript";
+import xml from "highlight.js/lib/languages/xml";
+import yaml from "highlight.js/lib/languages/yaml";
+import { type FeedItemSummary } from "@aihot/contracts/site";
+
 // An article body as the server sent it (sanitised HTML, in the first HTML response), enhanced after
 // hydration: code blocks get a head with the language and a copy button and are coloured on demand,
 // and pictures that are not links open in the viewer, stepping through the body's pictures.
-import { useEffect, useRef, useState } from "react";
-import { Lightbox, type LightboxImage } from "../../components/ui/Lightbox";
 
-/** Pictures worth enlarging: not inside a link, not tiny icons. */
 function canZoom(img: HTMLImageElement): boolean {
   return !img.closest("a") && !(img.naturalWidth && img.naturalWidth < 120);
 }
@@ -19,10 +30,8 @@ function enhanceCode(root: HTMLElement): () => void {
   if (!blocks.length) return () => {};
   let disposed = false;
   const timers = new Set<ReturnType<typeof setTimeout>>();
-  let highlighter: Promise<typeof import("./highlight")> | undefined;
+  let highlighter: Promise<typeof import("./ArticleBody")> | undefined;
   const pending = new Map<Element, { code: HTMLElement; source: string; label: HTMLElement }>();
-  // Plain code and copying are available immediately. Colour only code near the reader, and
-  // download the language parser only when there is something there to colour.
   const observer = new IntersectionObserver((entries) => {
     for (const entry of entries) {
       if (!entry.isIntersecting) continue;
@@ -42,7 +51,6 @@ function enhanceCode(root: HTMLElement): () => void {
     const source = code.textContent ?? "";
     const wrapped = pre.parentElement?.classList.contains("code-block");
     if (wrapped) {
-      // Enhanced by an earlier run of this effect: only the colours may still be missing.
       const label = pre.parentElement!.querySelector<HTMLElement>(".code-block-head span");
       if (!code.classList.contains("hljs") && label) observe(pre, code, source, label);
       continue;
@@ -80,12 +88,11 @@ function enhanceCode(root: HTMLElement): () => void {
     observe(pre, code, source, label);
   }
   function colour(code: HTMLElement, source: string, label: HTMLElement) {
-    void (highlighter ??= import("./highlight"))
+    void (highlighter ??= import("./ArticleBody"))
       .then(({ highlightCode }) => {
         if (disposed || !code.isConnected || code.classList.contains("hljs")) return;
         const coloured = highlightCode(source);
         if (!coloured) return;
-        // highlight.js escapes the text it is given; its output is only that text and its own spans.
         code.innerHTML = coloured.html;
         code.classList.add("hljs");
         label.textContent = coloured.label;
@@ -148,10 +155,36 @@ export function ArticleBody({ html }: { html: string }) {
       root.removeEventListener("keydown", onKeyDown);
     };
   }, [html]);
-  return (
-    <>
-      <div ref={ref} className="prose" dangerouslySetInnerHTML={{ __html: html }} />
-      <Lightbox images={images} index={open} onIndex={setOpen} onClose={() => setOpen(null)} />
-    </>
-  );
+  return <><div ref={ref} className="prose" dangerouslySetInnerHTML={{ __html: html }} /><Lightbox images={images} index={open} onIndex={setOpen} onClose={() => setOpen(null)} /></>;
+}
+
+const LABELS: Record<string, string> = {
+  bash: "Shell", css: "CSS", javascript: "JavaScript", json: "JSON", markdown: "Markdown", python: "Python", sql: "SQL",
+  typescript: "TypeScript", xml: "HTML / XML", yaml: "YAML",
+};
+for (const [name, language] of Object.entries({ bash, css, javascript, json, markdown, python, sql, typescript, xml, yaml })) hljs.registerLanguage(name, language);
+
+export function highlightCode(source: string): { html: string; label: string } | null {
+  const text = source.replace(/\r\n?/g, "\n");
+  const length = text.trim().length;
+  if (length < 40 || length > 12_000) return null;
+  const result = hljs.highlightAuto(text, Object.keys(LABELS));
+  if (!result.language || result.relevance < 4) return null;
+  const clear = result.relevance >= 6 && result.relevance - (result.secondBest?.relevance ?? 0) >= 2;
+  return { html: result.value, label: clear ? (LABELS[result.language] ?? "代码") : "代码" };
+}
+
+const previews = new Map<string, FeedItemSummary>();
+const MAX_PREVIEWS = 40;
+
+export function rememberPreview(item: FeedItemSummary) {
+  previews.delete(item.id);
+  previews.set(item.id, item);
+  if (previews.size > MAX_PREVIEWS) previews.delete(previews.keys().next().value!);
+}
+
+export function takePreview(id: string): FeedItemSummary | null {
+  const preview = previews.get(id) ?? null;
+  previews.delete(id);
+  return preview;
 }

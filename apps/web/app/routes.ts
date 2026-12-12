@@ -1,13 +1,10 @@
-// AI生成
 import { type RouteConfig, type RouteConfigEntry, index, layout, route } from "@react-router/dev/routes";
 import type { ModulePage } from "@aihot/contracts/modules";
 import { MODULES } from "@aihot/site/modules";
 
-/** A module's route module, from the app directory. */
 const file = (module: string, path: string) => `../../../modules/${module}/${path}`;
 const page = (module: string, p: ModulePage) => route(p.path, file(module, p.file), p.id ? { id: p.id } : {});
 
-/** The site's modules' pages, after the engine's. */
 const modulePages: RouteConfigEntry[] = MODULES.flatMap((m) =>
   (m.pages ?? []).map((p) => ("layout" in p ? layout(file(m.name, p.layout), p.id ? { id: p.id } : {}, p.pages.map((c) => page(m.name, c))) : page(m.name, p))),
 );
@@ -22,8 +19,8 @@ export default [
   route("items/:id/original", "routes/item-original.tsx", { id: "item-original" }),
   route("hot", "routes/hot.tsx"),
   route("story/:publicId", "routes/story.tsx"),
-  route("daily", "routes/insights.tsx", { id: "insights" }),
-  route("daily/:articleId", "routes/insight-detail.tsx", { id: "insight-detail" }),
+  route("insights", "routes/insights.tsx", { id: "insights" }),
+  route("insights/:articleId", "routes/insight-detail.tsx", { id: "insight-detail" }),
   route("tags", "routes/tags.tsx"),
   route("tags/:tag", "routes/tag.tsx", { id: "tag" }),
   route("weekly", "routes/report-latest.tsx", { id: "weekly-latest" }),
@@ -52,6 +49,7 @@ export default [
     route("admin/sources/:id", "routes/admin/source.tsx"),
     route("admin/feedback", "routes/admin/feedback.tsx"),
     route("admin/runs", "routes/admin/runs.tsx"),
+    route("admin/health", "routes/admin/health.tsx"),
     route("admin/models", "routes/admin/models.tsx"),
     route("admin/selectbench", "routes/admin/selectbench.tsx"),
     route("admin/selectbench/:runId", "routes/admin/selectbench-run.tsx"),

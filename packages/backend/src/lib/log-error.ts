@@ -9,11 +9,9 @@ export interface LoggedError {
   stack: string;
   cause?: LoggedError;
 }
-
 export function logError(error: unknown, depth = 0): LoggedError {
   if (!(error instanceof Error)) return { type: "UnknownError", message: "Non-Error exception", stack: "" };
   const code = (error as Error & { code?: unknown }).code;
-  // The query client and the queue use different PostgreSQL drivers.
   const postgres = error.name === "PostgresError" || error.constructor.name === "DatabaseError";
   const prefix = `${error.name}: ${error.message}`;
   const stack = error.stack?.startsWith(prefix)

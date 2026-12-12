@@ -10,11 +10,8 @@ import { sha256 } from "../lib/ids.ts";
 import { embeddingsAvailable, ensureEmbeddings } from "../providers/embeddings.ts";
 import { lexicalSimilarity, reportText, type CandidateView, type ReportView, type ReadingContext } from "./relate.ts";
 import { latestCompositeCondition, ownFactEvidenceCondition, selectedCondition } from "../publication/scope.ts";
-import { pickRepresentative, REPRESENTATIVE_COLUMNS, type RepresentativeIdentity, type RepresentativeRow } from "../publication/representative.ts";
-
-/** Reports discovered this recently are candidates (keyed on discovery, so an old page found today still meets its peers). */
+import { pickRepresentative, REPRESENTATIVE_COLUMNS, type RepresentativeIdentity, type RepresentativeRow } from "../publication/scope.ts";
 export const RECALL_DAYS = 14;
-
 export interface PoolRow {
   article_id: string;
   fact_id: number;
@@ -22,19 +19,12 @@ export interface PoolRow {
   fact_title: string;
   revision?: number;
 }
-
 export interface Recalled {
   factId: number;
   storyId: number;
   factTitle: string;
   score: number;
 }
-
-/**
- * The fact that started a story: the one whose earliest report (a composite's does not count) came
- * first. Fact ids do not follow time once stories merge or come from an import, and an emptied fact
- * starts nothing.
- */
 export const rootFactOf = (story: ReturnType<typeof sql> | number) => sql`(
   SELECT y.id FROM facts y
   JOIN fact_articles z ON z.fact_id = y.id AND z.role IN ('primary', 'report') AND NOT ${latestCompositeCondition(sql`z.article_id`)}
@@ -42,10 +32,7 @@ export const rootFactOf = (story: ReturnType<typeof sql> | number) => sql`(
   WHERE y.story_id = ${story}
   ORDER BY coalesce(q.published_at, q.discovered_at), y.id
   LIMIT 1)`;
-
-/** Reports of the recall window that belong to a live fact. */
 async function recallPool(): Promise<PoolRow[]> {
-  // Correlate the analysis lookup with articles so its discovery window is applied first.
   return sql<PoolRow[]>`
     SELECT fa.article_id, fa.fact_id, f.story_id, f.title AS fact_title, coalesce(p.revision, 0) AS revision
     FROM fact_articles fa
@@ -55,10 +42,7 @@ async function recallPool(): Promise<PoolRow[]> {
     LEFT JOIN publications p ON p.article_id = a.id
     WHERE fa.role IN ('primary', 'report') AND NOT ${latestCompositeCondition(sql`a.id`)} AND a.discovered_at > now() - make_interval(days => ${RECALL_DAYS})`;
 }
-
 type ReadingRow = ReportView & { article_id: string; revision: number };
-
-/** Already displayed reports without a fact supply reading context, never identity evidence. */
 async function selectedReadingPool(): Promise<ReadingRow[]> {
   return sql<ReadingRow[]>`
     SELECT p.article_id, p.revision, p.title, p.summary, s.name AS source, (s.tier = 'T1') AS "firstParty",
@@ -67,8 +51,6 @@ async function selectedReadingPool(): Promise<ReadingRow[]> {
     WHERE p.fact_id IS NULL AND ${selectedCondition(new Date())}
       AND p.discovered_at > now() - make_interval(days => ${RECALL_DAYS})`;
 }
-
-/** The public title and summary of reports (the analysis when a report has no publication yet). */
 async function reportTexts(ids: string[]): Promise<Map<string, string>> {
   if (ids.length === 0) return new Map();
   const rows = await sql<{ id: string; title: string; summary: string | null }[]>`
@@ -79,13 +61,7 @@ async function reportTexts(ids: string[]): Promise<Map<string, string>> {
     WHERE a.id = ANY(${ids})`;
   return new Map(rows.map((r) => [r.id, reportText(r.title, r.summary)]));
 }
-
-// Vectors of the recall window stay in the worker process; only new or changed texts are embedded
-// (and stored) again. Grouping is serial, so one process holds the whole window. They are kept as
-// Float32Array, the precision the embeddings table stores (real[]), so a vector straight from the
-// provider and the same vector read back later give the same cosine.
 const vectorCache = new Map<string, { hash: string; vector: Float32Array; revision?: number }>();
-
 export async function vectorsFor(items: Array<{ id: string; text: string; revision?: number }>): Promise<Map<string, Float32Array>> {
   const out = new Map<string, Float32Array>();
   const missing: Array<{ id: string; text: string; hash: string; revision?: number }> = [];
@@ -110,9 +86,7 @@ export async function vectorsFor(items: Array<{ id: string; text: string; revisi
   if (vectorCache.size > 30_000) vectorCache.clear();
   return out;
 }
-
 export function cosine32(a: Float32Array, b: Float32Array): number {
-  // Vectors of different sizes (EMBEDDING_DIMS changed, or left to the provider) are not comparable.
   if (a.length !== b.length) return 0;
   let dot = 0, na = 0, nb = 0;
   for (let i = 0; i < a.length; i++) {
@@ -122,11 +96,7 @@ export function cosine32(a: Float32Array, b: Float32Array): number {
   }
   return na && nb ? dot / Math.sqrt(na * nb) : 0;
 }
-
-/** The lexical fallback's bar: shared bigrams are not on the cosine scale, so it has its own. */
 const LEXICAL_MIN = 0.25;
-
-/** Both identity candidates and reading context use the same stored vectors (or the lexical fallback). */
 async function similarReports(queryId: string, queryText: string, pool: Array<{ article_id: string; revision?: number }>, minScore: number): Promise<Map<string, number>> {
   const scores = new Map<string, number>();
   if (pool.length && !embeddingsAvailable()) {
@@ -137,8 +107,6 @@ async function similarReports(queryId: string, queryText: string, pool: Array<{ 
     return scores;
   }
   if (pool.length) {
-    // Publication revisions invalidate changed reports without fetching every cached text. The
-    // text hash still avoids paying again when a revision changed only non-text public fields.
     const ids = [...new Set(pool.map((r) => r.article_id))];
     const revisions = new Map(pool.map((r) => [r.article_id, r.revision]));
     const uncached = ids.filter((id) => !vectorCache.has(id) || vectorCache.get(id)!.revision !== revisions.get(id));
@@ -156,16 +124,11 @@ async function similarReports(queryId: string, queryText: string, pool: Array<{ 
   }
   return scores;
 }
-
-/** The best report of each fact counts; boosted facts (quoted/replied-to posts) are always included. */
 export async function recallFacts(queryId: string, queryText: string, minScore: number, top: number, boost: PoolRow[] = []): Promise<Recalled[]> {
   const pool = (await recallPool()).filter((r) => r.article_id !== queryId);
   const scores = await similarReports(queryId, queryText, pool, minScore);
   const best = new Map<number, Recalled>();
-  const consider = (r: PoolRow, score: number) => {
-    const prev = best.get(r.fact_id);
-    if (!prev || score > prev.score) best.set(r.fact_id, { factId: r.fact_id, storyId: r.story_id, factTitle: r.fact_title, score });
-  };
+  const consider = (r: PoolRow, score: number) => { const prev = best.get(r.fact_id); if (!prev || score > prev.score) best.set(r.fact_id, { factId: r.fact_id, storyId: r.story_id, factTitle: r.fact_title, score }); };
   for (const r of pool) {
     const score = scores.get(r.article_id);
     if (score !== undefined) consider(r, score);
@@ -173,8 +136,6 @@ export async function recallFacts(queryId: string, queryText: string, minScore: 
   for (const r of boost) consider(r, 1);
   return [...best.values()].sort((a, b) => b.score - a.score).slice(0, top);
 }
-
-/** A small separate context lets a single report compare with an earlier composite/standalone. */
 export async function recallSelectedBackground(queryId: string, queryText: string, minScore: number, top = 3): Promise<ReadingContext[]> {
   const pool = (await selectedReadingPool()).filter(r => r.article_id !== queryId);
   const scores = await similarReports(queryId, queryText, pool, minScore);
@@ -182,23 +143,15 @@ export async function recallSelectedBackground(queryId: string, queryText: strin
     .sort((a, b) => scores.get(b.article_id)! - scores.get(a.article_id)!)
     .slice(0, Math.min(top, 3));
   if (!picked.length) return [];
-  // Read only the saved text of the few matching reports; never fetch or extract for this comparison.
   const bodies = new Map((await sql<{ id: string; text: string | null }[]>`
     SELECT id, left(body_text, 6000) AS text FROM articles WHERE id = ANY(${picked.map(r => r.article_id)})`
   ).map(r => [r.id, r.text]));
   return picked.map(({ article_id, revision, ...report }) => ({ report, sourceText: bodies.get(article_id) ?? null }));
 }
-
-/**
- * What the judge sees of a candidate fact: its representative report (first-party first, else the
- * earliest), its size, and whether it started its story (rootFactOf).
- */
 export async function candidateViews(recalled: Recalled[]): Promise<CandidateView[]> {
   if (recalled.length === 0) return [];
   const ids = recalled.map((r) => r.factId);
-  type SelectedRow = RepresentativeRow & RepresentativeIdentity & {
-    fact_id: number; title: string; summary: string | null; source: string; first_party: boolean; at: Date;
-  };
+  type SelectedRow = RepresentativeRow & RepresentativeIdentity & { fact_id: number; title: string; summary: string | null; source: string; first_party: boolean; at: Date; };
   const [rows, selectedRows] = await Promise.all([sql<{
     fact_id: number; story_id: number; fact_title: string; subject: string | null; action: string | null; object: string | null; occurred_at: Date | null;
     title: string; summary: string | null; source: string; first_party: boolean; at: Date; members: number; root_fact_id: number;
@@ -224,28 +177,11 @@ export async function candidateViews(recalled: Recalled[]): Promise<CandidateVie
   return recalled.flatMap((r) => {
     const row = byFact.get(r.factId);
     if (!row) return [];
-    // The identity representative stays unchanged. For reading value show exactly the representative
-    // already visible in 精选; a merely scored or still-pending report is not prior reader coverage.
     const selectedMembers = selectedRows.filter((p) => Number(p.fact_id) === r.factId);
     const selected = selectedMembers.length ? pickRepresentative(selectedMembers) : null;
-    return [{
-      factId: r.factId,
-      storyId: Number(row.story_id),
-      factTitle: row.fact_title,
-      members: Number(row.members),
-      storyRoot: Number(row.root_fact_id) === r.factId,
-      score: r.score,
-      selected: selected !== null,
-      selectedReport: selected ? { title: selected.title, summary: selected.summary, source: selected.source, firstParty: selected.first_party, at: selected.at } : null,
-      report: {
-        title: row.title, source: row.source, firstParty: row.first_party, at: row.at, summary: row.summary,
-        frame: { subject: row.subject, action: row.action, object: row.object, occurredAt: row.occurred_at ? beijingDate(row.occurred_at) : null },
-      },
-    }];
+    return [{ factId: r.factId, storyId: Number(row.story_id), factTitle: row.fact_title, members: Number(row.members), storyRoot: Number(row.root_fact_id) === r.factId, score: r.score, selected: selected !== null, selectedReport: selected ? { title: selected.title, summary: selected.summary, source: selected.source, firstParty: selected.first_party, at: selected.at } : null, report: { title: row.title, source: row.source, firstParty: row.first_party, at: row.at, summary: row.summary, frame: { subject: row.subject, action: row.action, object: row.object, occurredAt: row.occurred_at ? beijingDate(row.occurred_at) : null }, }, }];
   });
 }
-
-/** The live fact another report of the same page, or the X post this one replies to or quotes, belongs to. */
 export async function relatedPosts(a: { id: string; url: string; x_post: { replyTo?: string | null; quoted?: { url?: string } | null } | null }): Promise<{ sameUrl: PoolRow | null; referenced: PoolRow[] }> {
   const [sameUrl] = await sql<PoolRow[]>`
     SELECT fa.article_id, fa.fact_id, f.story_id, f.title AS fact_title
@@ -261,4 +197,4 @@ export async function relatedPosts(a: { id: string; url: string; x_post: { reply
         WHERE b.identity_key = ANY(${ids.map((id) => `x:${id}`)}) AND b.id <> ${a.id} AND NOT ${latestCompositeCondition(sql`fa.article_id`)}`
     : [];
   return { sameUrl: sameUrl ?? null, referenced };
-}
+}

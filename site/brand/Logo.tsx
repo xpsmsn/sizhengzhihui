@@ -2,7 +2,6 @@
 // 站点的字标和圆环标记：页面用 Wordmark 画站名（size 是高度，单位像素），RingMark 是小标记，转起来就是加载动画。
 // 字标走展示字体（霞鹜文楷 Bold）：楷体笔画舒展，去黑体负字距；星标为朱砂五角星，与徽章图标主星同形。
 import { SITE } from "../site.ts";
-
 export function Wordmark({ size = 24, className = "", title = SITE.name }: { size?: number; className?: string; title?: string }) {
   return (
     <span className={`inline-flex items-center font-display font-bold leading-none tracking-[0.01em] ${className}`} style={{ fontSize: Math.round(size * 0.92) }} aria-label={title} role="img">
@@ -15,8 +14,6 @@ export function Wordmark({ size = 24, className = "", title = SITE.name }: { siz
     </span>
   );
 }
-
-/** A ring with a dot; spinning, it is the loader. */
 export function RingMark({ className = "", spinning = false }: { className?: string; spinning?: boolean }) {
   return (
     <svg viewBox="0 0 24 24" className={className} aria-hidden="true">

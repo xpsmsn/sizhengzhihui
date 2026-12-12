@@ -8,7 +8,7 @@ import { audit, auditHistory, Conflict } from "../audit.ts";
 import { groupingReset } from "../content/provenance.ts";
 import { sql, type Db } from "../db.ts";
 import { enqueue, QUEUES } from "../jobs/queue.ts";
-import { republishKey } from "../jobs/publication.ts";
+import { republishKey } from "../jobs/register.ts";
 import { normalizeUrl } from "../lib/url.ts";
 import { serverModules } from "../modules.ts";
 import { fetchJsonList } from "../sources/json-list.ts";
@@ -17,9 +17,6 @@ import { assertSupportedConfig } from "../sources/config-keys.ts";
 import { admitListing } from "../sources/filters.ts";
 import type { SourceRow } from "../sources/types.ts";
 import { fetchWebList } from "../sources/web-list.ts";
-import { fetchXSearch } from "../sources/x.ts";
-
-
 export interface SourceListFilters {
   q?: string;
   kind?: string;
@@ -28,7 +25,6 @@ export interface SourceListFilters {
   mode?: string;
   page?: number;
 }
-
 export async function listSources(f: SourceListFilters): Promise<BeforeJson<AdminSources>> {
   const page = Math.max(1, f.page ?? 1);
   const q = f.q?.trim() ? `%${f.q.trim()}%` : null;
@@ -55,7 +51,6 @@ export async function listSources(f: SourceListFilters): Promise<BeforeJson<Admi
     FROM sources`;
   return { page, rows, totals };
 }
-
 export async function sourceDetail(id: string): Promise<BeforeJson<AdminSourceDetail> | null> {
   const [source] = await sql<BeforeJson<AdminSource>[]>`SELECT *, (tier = 'T1') AS first_party FROM sources WHERE id = ${id}`;
   if (!source) return null;
@@ -71,13 +66,10 @@ export async function sourceDetail(id: string): Promise<BeforeJson<AdminSourceDe
   const [republish] = await sql<{ value: Record<string, unknown> }[]>`SELECT value FROM settings WHERE key = ${republishKey(id)}`;
   return { source, runs, items, stats: stats!, history, republish: republish?.value ?? null };
 }
-
-/** A stored source fetched now without storing anything; null when there is no such source. */
 export async function previewStoredSource(id: string): Promise<BeforeJson<AdminSourcePreview> | null> {
   const [source] = await sql<SourceRow[]>`SELECT * FROM sources WHERE id = ${id}`;
   return source ? previewSource(source) : null;
 }
-
 export async function previewSource(draft: Pick<SourceRow, "id" | "kind" | "config"> & Partial<SourceRow>): Promise<BeforeJson<AdminSourcePreview>> {
   const source = { name: draft.id, enabled: true, cursor: null, tier: "T2", participation_mode: "editorial", ...draft } as SourceRow;
   assertSupportedConfig(source.kind, source.config);
@@ -86,51 +78,25 @@ export async function previewSource(draft: Pick<SourceRow, "id" | "kind" | "conf
   if (source.kind === "rss") candidates = (await fetchRss(source, { force: true })).candidates;
   else if (source.kind === "web_list") candidates = await fetchWebList(source);
   else if (source.kind === "json_list") candidates = await fetchJsonList(source);
-  else if (source.kind === "x_search") candidates = (await fetchXSearch(source)).candidates;
   else throw new Error(`preview is not available for ${source.kind} sources`);
   candidates = admitListing(candidates, source);
-  return {
-    ms: Date.now() - started,
-    count: candidates.length,
-    items: candidates.slice(0, 20).map((c) => ({ title: c.title, url: c.url, publishedAt: c.publishedAt?.toISOString() ?? null, excerpt: (c.excerpt ?? c.bodyText ?? "").slice(0, 200) })),
-  };
+  return { ms: Date.now() - started, count: candidates.length, items: candidates.slice(0, 20).map((c) => ({ title: c.title, url: c.url, publishedAt: c.publishedAt?.toISOString() ?? null, excerpt: (c.excerpt ?? c.bodyText ?? "").slice(0, 200) })), };
 }
-
 const EDITABLE = z
-  .object({
-    name: z.string().min(1).max(200),
-    enabled: z.boolean(),
-    interval_minutes: z.number().int().min(1).max(1440),
-    tier: z.enum(["T1", "T1_5", "T2", "EXCLUDE_MP"]),
-    participation_mode: z.enum(["editorial", "hot_signal", "isolated"]),
-    signal_group_id: z.string().max(120).nullable(),
-    first_party: z.boolean(),
-    owner_entity_id: z.string().max(120).nullable(),
-    site_fulltext: z.boolean(),
-    syndicate_fulltext: z.boolean(),
-    tags: z.array(z.string().max(60)).max(30),
-    config: z.record(z.string(), z.unknown()),
-  })
+  .object({ name: z.string().min(1).max(200), enabled: z.boolean(), interval_minutes: z.number().int().min(1).max(1440), tier: z.enum(["T1", "T1_5", "T2", "EXCLUDE_MP"]), participation_mode: z.enum(["editorial", "hot_signal", "isolated"]), signal_group_id: z.string().max(120).nullable(), first_party: z.boolean(), owner_entity_id: z.string().max(120).nullable(), site_fulltext: z.boolean(), syndicate_fulltext: z.boolean(), tags: z.array(z.string().max(60)).max(30), config: z.record(z.string(), z.unknown()), })
   .partial()
   .strict();
-
-/** What the installed modules do for a source kind they collect themselves (their server.ts sourceKinds). */
 const kindHooks = (kind: string) => serverModules().flatMap((m) => m.sourceKinds?.[kind] ?? []);
-
 export async function updateSource(id: string, input: { patch: unknown; version: string; reason?: string }, actor: string) {
   const patch = EDITABLE.parse(input.patch);
   return sql.begin(async (tx) => {
-    // Creation and address edits share the lock: checking then inserting must not race.
     if (patch.config) await tx`SELECT pg_advisory_xact_lock(hashtext('admin-source-identity'))`;
     const [before] = await tx`SELECT * FROM sources WHERE id = ${id} FOR UPDATE`;
     if (!before) return null;
     if (new Date(before.updated_at as Date).toISOString() !== input.version) throw new Conflict("信源已被其他操作修改，请刷新后再改");
-    // Kept in the admin shape for existing clients, but no independent first-party setting remains.
     if (patch.tier !== undefined || patch.first_party !== undefined) patch.first_party = (patch.tier ?? before.tier) === "T1";
     if (patch.config) {
       assertSupportedConfig(before.kind as SourceRow["kind"], patch.config);
-      // A changed address must not be one another source already collects from. (Sources that share a
-      // feed on purpose, with different filters, keep editing their other settings.)
       const moved = sourceIdentity(String(before.kind), patch.config) !== sourceIdentity(String(before.kind), before.config as Record<string, unknown>);
       const dup = moved ? await findDuplicateSource(String(before.kind), patch.config, id, tx) : null;
       if (dup) throw new Conflict(`与已有信源重复：${dup.name}（${dup.id}）`);
@@ -138,23 +104,17 @@ export async function updateSource(id: string, input: { patch: unknown; version:
     const keys = Object.keys(patch) as Array<keyof typeof patch>;
     if (!keys.length) return before;
     const values = Object.fromEntries(keys.map((k) => [k, k === "config" ? tx.json(patch.config as never) : patch[k]]));
-    // A module that collects this kind hears of the resume first, in the same transaction, so the row
-    // returned below has what it stamps.
     if (patch.enabled === true && !before.enabled) for (const h of kindHooks(String(before.kind))) await h.resumed?.(id, tx);
     const [after] = await tx`UPDATE sources SET ${tx(values as never, ...(keys as string[]))}, updated_at = now(),
       health = CASE WHEN ${patch.enabled ?? null}::boolean IS FALSE THEN 'paused' WHEN ${patch.enabled ?? null}::boolean IS TRUE AND health = 'paused' THEN 'unknown' ELSE health END,
       next_fetch_at = CASE WHEN ${patch.enabled ?? null}::boolean IS TRUE THEN now() ELSE next_fetch_at END
       WHERE id = ${id} RETURNING *`;
     if (before.participation_mode !== "editorial" && patch.participation_mode === "editorial") {
-      // A heat-only decision cannot admit the first editorial judgement to selection. Previously
-      // judged revisions remain reusable; this mode edit still does not buy analysis for old material.
       await tx`UPDATE articles a SET ${groupingReset()}
         WHERE a.source_id = ${id} AND NOT EXISTS (
           SELECT 1 FROM analyses an WHERE an.article_id = a.id AND an.input_revision = a.revision AND an.relevance IS NOT NULL)`;
     }
     await audit(actor, "source.update", `source:${id}`, input.reason ?? null, Object.fromEntries(keys.map((k) => [k, before[k]])), patch, { db: tx });
-    // What public exits show for this source's articles is derived from these fields: re-derive them
-    // all (in the worker) so a revoked licence or an isolated source stops on every exit.
     const publisherChanged = patch.config && (before.config as Record<string, unknown>).publisherRole !== patch.config.publisherRole;
     if (publisherChanged || keys.some((k) => PUBLICATION_FIELDS.includes(k) && JSON.stringify(before[k]) !== JSON.stringify(patch[k]))) {
       await tx`INSERT INTO settings (key, value, updated_by) VALUES (${republishKey(id)}, ${tx.json({ status: "queued", queuedAt: new Date().toISOString() })}, ${actor})
@@ -164,10 +124,7 @@ export async function updateSource(id: string, input: { patch: unknown; version:
     return after;
   });
 }
-
-/** Source fields the public projection reads (publication/rules.ts and the v1 payload). */
 const PUBLICATION_FIELDS: string[] = ["participation_mode", "site_fulltext", "syndicate_fulltext", "tier", "name", "first_party", "owner_entity_id"];
-
 const CreateSchema = z
   .object({
     id: z.string().regex(/^[a-z0-9][a-z0-9-]{2,79}$/),
@@ -183,15 +140,12 @@ const CreateSchema = z
     syndicate_fulltext: z.boolean().default(false),
   })
   .strict();
-
-/** The address a source collects from, used to find duplicates before creating one. */
 export function sourceIdentity(kind: string, config: Record<string, unknown>): string | null {
   const raw = (config.feedUrl ?? config.url ?? config.listUrl ?? config.endpoint ?? null) as string | null;
   if (kind === "x_search") {
     const m = /from:([A-Za-z0-9_]{1,15})/.exec(String(config.query ?? ""));
     return m ? `x:${m[1]!.toLowerCase()}` : null;
   }
-  // A WeChat account is one account whichever id names it.
   if (kind === "mp_account") {
     const id = String(config.ghid ?? config.wxid ?? "").trim().toLowerCase();
     return id ? `mp:${id}` : null;
@@ -199,14 +153,12 @@ export function sourceIdentity(kind: string, config: Record<string, unknown>): s
   if (!raw) return null;
   return normalizeUrl(String(raw).replace(/^https:\/\/r\.jina\.ai\//, "")) ?? String(raw);
 }
-
 export async function findDuplicateSource(kind: string, config: Record<string, unknown>, exceptId?: string, db: Db = sql) {
   const identity = sourceIdentity(kind, config);
   if (!identity) return null;
   const rows = await db<{ id: string; kind: string; config: Record<string, unknown>; name: string }[]>`SELECT id, kind, config, name FROM sources WHERE kind = ${kind}`;
   return rows.find((r) => r.id !== exceptId && sourceIdentity(r.kind, r.config) === identity) ?? null;
 }
-
 export async function createSource(input: unknown, actor: string): Promise<BeforeJson<AdminSourceCreated>> {
   const s = CreateSchema.parse(input);
   s.first_party = s.tier === "T1";
@@ -225,7 +177,6 @@ export async function createSource(input: unknown, actor: string): Promise<Befor
     return { created: true as const, source: row };
   });
 }
-
 export async function fetchNow(id: string, actor: string) {
   const [s] = await sql<{ id: string; kind: string; config: Record<string, unknown> }[]>`SELECT id, kind, config FROM sources WHERE id = ${id}`;
   if (!s) return null;
@@ -234,10 +185,7 @@ export async function fetchNow(id: string, actor: string) {
     await audit(actor, "source.fetch", `source:${id}`, null, null, await own(s));
     return { jobId: null };
   }
-  const jobId =
-    s.kind === "mp_account"
-      ? await enqueue(QUEUES.mpCheck, { sourceId: id, reason: "manual" }, { singletonKey: `mp:${id}` })
-      : await enqueue(QUEUES.fetchSource, { sourceId: id, force: true }, { singletonKey: `manual:${id}` });
+  const jobId = await enqueue(QUEUES.fetchSource, { sourceId: id, force: true }, { singletonKey: `manual:${id}` });
   await audit(actor, "source.fetch", `source:${id}`, null, null, { jobId });
   return { jobId };
-}
+}

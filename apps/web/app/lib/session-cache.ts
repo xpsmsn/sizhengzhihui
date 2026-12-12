@@ -1,6 +1,3 @@
-// AI生成
-// History-entry caches keep same-document returns synchronous. Writes are coalesced after interaction;
-// hiding/leaving the document flushes them so a browser back/forward reload can restore the same data.
 import { readJson, storedKeys, writeRaw } from "./local-state.ts";
 
 interface Timed { savedAt: number }
@@ -11,8 +8,6 @@ export function sessionCache<T extends Timed>(prefix: string, maxAge: number) {
   const dirty = new Map<string, T>();
   let timer: ReturnType<typeof setTimeout> | undefined;
   let listening = false;
-
-  /** A stored entry still young enough to use; null when it is missing, unreadable or expired. */
   function stored(storedKey: string): T | null {
     const value = readJson(storedKey, "session") as T | null;
     return value && Number.isFinite(value.savedAt) && Date.now() - value.savedAt <= maxAge ? value : null;
@@ -20,7 +15,6 @@ export function sessionCache<T extends Timed>(prefix: string, maxAge: number) {
   function flush() {
     clearTimeout(timer);
     timer = undefined;
-    // Storage unavailable or full: memory still works.
     for (const [key, value] of dirty) writeRaw(prefix + key, JSON.stringify(value), "session");
     dirty.clear();
   }
@@ -53,13 +47,11 @@ export function sessionCache<T extends Timed>(prefix: string, maxAge: number) {
       listening = true;
       window.addEventListener("pagehide", flush);
       document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") flush(); });
-      // Expired history entries should not occupy the session storage quota indefinitely.
       for (const storedKey of storedKeys("session")) {
         if (storedKey.startsWith(prefix) && !stored(storedKey)) writeRaw(storedKey, null, "session");
       }
     }
     timer ??= setTimeout(flush, 50);
-    // pagehide handlers may save a newer anchor after our flush handler has already run.
     if (document.visibilityState === "hidden") flush();
   }
   return { peek, read, set, flush };

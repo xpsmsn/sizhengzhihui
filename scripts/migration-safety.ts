@@ -2,9 +2,6 @@
 // A deliberately small online-migration vocabulary. Unknown SQL needs an explicit safety design, not an opt-out.
 export const FIRST_ONLINE_MIGRATION = 55;
 export type MigrationPlan = { kind: "transaction" | "validation" | "statistics" } | { kind: "index"; index: string; table: string };
-
-// Keep quoted values opaque, including their semicolons and comment markers. SQL bodies are not in
-// the accepted vocabulary; rejecting them also prevents hiding writes in DO or function definitions.
 function statements(text: string): string[][] {
   const result: string[][] = [];
   let tokens: string[] = [];
@@ -47,7 +44,6 @@ function statements(text: string): string[][] {
   if (tokens.length) result.push(tokens);
   return result;
 }
-
 const IDENT = '(?:[a-z_][a-z0-9_$]*|"(?:[^"]|"")+")';
 const RELATION = `${IDENT}(?: \\. ${IDENT})?`;
 const TYPE = '(?:text|boolean|smallint|int|integer|bigint|real|double precision|numeric(?: \\( \\d+(?: , \\d+)? \\))?|timestamp(?: \\( \\d+ \\))?(?: with(?:out)? time zone)?|timestamptz|date|uuid|jsonb?|bytea)(?: \\[ \\])*';
@@ -55,7 +51,6 @@ const LITERAL = `(?:'(?:[^']|'')*'|-?\\d+(?:\\.\\d+)?|true|false|null)(?: :: ${T
 const addColumn = new RegExp(`^alter table ${RELATION} add column (?:if not exists )?${IDENT} ${TYPE}(?: not null)?(?: default ${LITERAL})?(?: not null)?$`, "i");
 const alterDefault = new RegExp(`^alter table ${RELATION} alter column ${IDENT} (?:set default ${LITERAL}|drop default)$`, "i");
 const indexStart = new RegExp(`^create (unique )?index concurrently if not exists (${IDENT}) on (${RELATION}) `, "i");
-
 function singleAction(tokens: string[]) {
   let depth = 0;
   for (const token of tokens) {
@@ -65,7 +60,6 @@ function singleAction(tokens: string[]) {
   }
   return depth === 0;
 }
-
 export function migrationPlan(text: string): MigrationPlan {
   const all = statements(text);
   if (all.length !== 1) throw new Error("use one statement per online migration so strong table locks cannot accumulate");
@@ -78,16 +72,10 @@ export function migrationPlan(text: string): MigrationPlan {
     return { kind: "index", index: match[2], table: match[3].replace(/ \. /g, ".") };
   }
   if (new RegExp(`^alter table ${RELATION} validate constraint ${IDENT}$`, "i").test(sql)) return { kind: "validation" };
-  // These take SHARE UPDATE EXCLUSIVE, which permits ordinary reads and writes. Keep ANALYZE
-  // scoped to named columns of one table; SKIP_LOCKED could silently leave its statistics unbuilt.
   if (new RegExp(`^create statistics ${RELATION} \\( mcv \\) on ${IDENT}(?: , ${IDENT}){1,7} from ${RELATION}$`, "i").test(sql)
     || new RegExp(`^analyze ${RELATION} \\( ${IDENT}(?: , ${IDENT})* \\)$`, "i").test(sql)) return { kind: "statistics" };
   if (new RegExp(`^create table (?:if not exists )?${RELATION} \\(.*\\)$`, "i").test(sql)
     && !/\b(as|like|inherits|partition)\b/i.test(words)) return { kind: "transaction" };
-  // Dropping a table, column or constraint that no code uses changes the catalog only: no scan or rewrite,
-  // and the runner bounds the wait for its lock. One object and no CASCADE, so an object that still depends
-  // on it fails the migration instead of disappearing with it. Whether its data may go is settled before
-  // the change, and the release running while it applies no longer reads or writes it.
   if (new RegExp(`^drop table if exists ${RELATION}$`, "i").test(sql)) return { kind: "transaction" };
   if (!singleAction(tokens)) throw new Error("use one ALTER TABLE action per statement");
   if (new RegExp(`^alter table ${RELATION} drop (?:column|constraint) if exists ${IDENT}$`, "i").test(sql)) return { kind: "transaction" };

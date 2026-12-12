@@ -1,6 +1,3 @@
-// AI生成
-// Public pages already rendered in this document can be revisited until their server deadline.
-// Nothing persists across a document reload; list snapshots separately own the reader's position.
 import type { ClientLoaderFunctionArgs, ShouldRevalidateFunction } from 'react-router';
 
 const pages = new Map<string, unknown>();
@@ -27,7 +24,6 @@ export function pageReuse<T>(key: (url: URL) => string = addressOf) {
       pages.set(held, previous);
       return previous as Awaited<ReturnType<typeof serverLoader<T>>>;
     }
-    // On hydration this is the HTML's own result, without another HTTP request.
     const result = await serverLoader<T>();
     if (!request.signal.aborted && deadlineOf(result) > Date.now()) {
       pages.set(held, result);
@@ -36,13 +32,9 @@ export function pageReuse<T>(key: (url: URL) => string = addressOf) {
     return result;
   }
   clientLoader.hydrate = true as const;
-
   const shouldRevalidate: ShouldRevalidateFunction = ({ currentUrl, nextUrl, defaultShouldRevalidate }) => {
-    // Revalidator/retry, or tapping the current page again: ask for its data normally.
     if (defaultShouldRevalidate && addressOf(currentUrl) === addressOf(nextUrl)) pages.delete(key(nextUrl));
-    // Moving between addresses that share a result still runs the loader, which keeps the result while it is fresh.
     return defaultShouldRevalidate || key(currentUrl) === key(nextUrl);
   };
-
   return { clientLoader, shouldRevalidate };
 }

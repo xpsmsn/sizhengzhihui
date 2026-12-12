@@ -1,5 +1,3 @@
-// AI生成
-// Streaming SSR with the framework's shell/bot timing and request-aware error logging.
 import { PassThrough } from "node:stream";
 import { createReadableStreamFromReadable } from "@react-router/node";
 import { ServerRouter, type EntryContext } from "react-router";
@@ -31,7 +29,6 @@ export default function handleRequest(request: Request, responseStatusCode: numb
       },
       onError(error: unknown) {
         responseStatusCode = 500;
-        // Initial shell failures reject above and are recorded once by the router.
         if (shellRendered) handleError(error, { request });
       },
     });

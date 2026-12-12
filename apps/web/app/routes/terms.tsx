@@ -1,12 +1,11 @@
-// AI生成
 import { POLICY, SITE } from "@aihot/site";
 import copy from "@aihot/site/pages/terms.md?raw";
 import { edgeTtl } from "../lib/api.server";
 import { pageMeta } from "../lib/seo";
-import { prepareCopy } from "../lib/site-copy";
+import { prepareCopy } from "../lib/markdown";
 import { CopyPage, LegalFooterLinks } from "../features/copy/CopyPage";
-import type { Screen } from "../components/shell/screens";
-import { webModules } from "../site-modules";
+import type { Screen } from "../components/shell/nav";
+import { webModules } from "../modules";
 
 export const handle: Screen = { tab: "me" };
 
@@ -22,11 +21,7 @@ export function meta() {
 
 export default function TermsPage() {
   return (
-    <CopyPage
-      doc={TERMS.doc}
-      rendered={TERMS.rendered}
-      eyebrow={SITE.name}
-      footer={
+    <CopyPage doc={TERMS.doc} rendered={TERMS.rendered} eyebrow={SITE.name} footer={
         <LegalFooterLinks
           links={[
             { to: "/privacy", label: "隐私说明" },
@@ -35,7 +30,6 @@ export default function TermsPage() {
           ]}
           note={`${POLICY.terms.name} ${TERMS.doc.meta["版本"] ?? ""} · ${TERMS.doc.meta["生效日期"] ?? ""}`}
         />
-      }
-    />
+      } />
   );
 }

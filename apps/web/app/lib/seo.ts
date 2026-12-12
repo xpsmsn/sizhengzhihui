@@ -1,4 +1,3 @@
-// AI生成
 // Page metadata from one place: title template, canonical address, OG images, robots; and list addresses,
 // with the feed filters they carry. The site's name and wording come from site/site.ts;
 //; its address from SITE_URL.
@@ -21,7 +20,6 @@ const SITE_DESCRIPTION = SITE.description;
 
 export interface PageMetaInput {
   title?: string | null;
-  /** Use `title` verbatim as the document title (no " · <site>" suffix). */
   rawTitle?: boolean;
   description?: string | null;
   path: string;
@@ -45,23 +43,23 @@ export function listPath(path: string, params: Record<string, string | number | 
   return qs ? `${path}?${qs}` : path;
 }
 
-/** The feed filters an address asks for; an unknown channel or category means none. */
 export function readFilters(params: URLSearchParams): TimelineFilters {
   const channel = params.get("channel") ?? "all";
-  const category = params.get("category");
+  const raw = params.get("category");
+  const parts = [...new Set((raw ?? "").split(",").map((s) => s.trim()).filter(isCategoryKey))];
+  const category = parts.length === 0 ? null : parts.length === 1 ? parts[0] : parts;
   return {
     channel: isChannelKey(channel) ? channel : "all",
-    category: category && isCategoryKey(category) ? category : null,
+    category,
     tag: params.get("tag")?.trim() || null,
   };
 }
 
-/** Feed filters as list address parameters: the default channel and unset filters are left out. */
 export function filterParams(f: TimelineFilters) {
-  return { channel: f.channel === "all" ? null : f.channel, category: f.category, tag: f.tag };
+  const cat = f.category;
+  return { channel: f.channel === "all" ? null : f.channel, category: cat == null ? null : typeof cat === "string" ? cat : [...cat].join(","), tag: f.tag };
 }
 
-/** "Title · Site". */
 export function titled(title: string): string {
   return `${title} · ${SITE.name}`;
 }
@@ -152,7 +150,7 @@ export function siteLd() {
       "@type": "Dataset",
       "@id": `${base}/#dataset`,
       name: `${SITE.name} — ${withSubject("行业动态数据集")}`,
-      description: `${subjectAfter("持续更新的中文", "行业动态")}：每条附中文摘要、评分与原文出处，${subjectAfter("另有每日精选与", "日报")}，可通过 RSS 与公开 API 获取。`,
+      description: `${subjectAfter("持续更新的中文", "行业动态")}：每条附中文摘要、评分与原文出处，${subjectAfter("另有精选与", "解读")}，可通过 RSS 与公开 API 获取。`,
       url: base,
       inLanguage: SITE.locale,
       isAccessibleForFree: true,
@@ -163,7 +161,6 @@ export function siteLd() {
       distribution: [
         { "@type": "DataDownload", name: "精选 RSS", encodingFormat: "application/rss+xml", contentUrl: `${base}/feed.xml` },
         { "@type": "DataDownload", name: "全部动态 RSS", encodingFormat: "application/rss+xml", contentUrl: `${base}/feed/all.xml` },
-        { "@type": "DataDownload", name: `${withSubject("日报")} RSS`, encodingFormat: "application/rss+xml", contentUrl: `${base}/feed/daily.xml` },
         { "@type": "DataDownload", name: `${withSubject("周报")} RSS`, encodingFormat: "application/rss+xml", contentUrl: `${base}/feed/weekly.xml` },
         { "@type": "DataDownload", name: `${withSubject("月报")} RSS`, encodingFormat: "application/rss+xml", contentUrl: `${base}/feed/monthly.xml` },
         { "@type": "DataDownload", name: "公开 API v1", encodingFormat: "application/json", contentUrl: `${base}/api/v1/items` },
@@ -189,7 +186,6 @@ export function itemListLd(path: string, name: string, titles: string[]) {
   };
 }
 
-/** An item page: the site's reading of a third-party report, based on (not claiming) the original. */
 export function articleLd(input: { path: string; headline: string; description?: string | null; publishedAt?: string | null; modifiedAt?: string | null; basedOn?: string | null; section?: string[] }) {
   const base = siteUrl();
   const url = `${base}${input.path}`;
@@ -213,7 +209,6 @@ export function articleLd(input: { path: string; headline: string; description?:
   };
 }
 
-/** An archive whose entries are indexable pages of their own (report issues). */
 export function archiveLd(path: string, name: string, entries: Array<{ path: string; name: string }>) {
   const base = siteUrl();
   return {
@@ -227,9 +222,8 @@ export function archiveLd(path: string, name: string, entries: Array<{ path: str
   };
 }
 
-const REPORT_NAME = { daily: "日报", weekly: "周报", monthly: "月报" } as const;
+const REPORT_NAME = { weekly: "周报", monthly: "月报" } as const;
 
-/** One report issue: an editorial round-up by the site (no personal byline), sections as its sections. */
 export function reportLd(r: ReportDetail, path: string, description: string) {
   return articleLd({
     path,
@@ -240,7 +234,6 @@ export function reportLd(r: ReportDetail, path: string, description: string) {
   });
 }
 
-/** A topic page: the collection, when a report last reached it, and the lists its parts show. */
 export function topicLd(input: {
   path: string;
   name: string;
@@ -250,7 +243,6 @@ export function topicLd(input: {
 }) {
   const base = siteUrl();
   const url = `${base}${input.path}`;
-  // Entries name their event page when they have one (event pages are indexable, most article pages are not).
   const lists = input.lists.filter((l) => l.entries.length > 0).map((l) => ({
     "@type": "ItemList",
     name: `${input.name} · ${l.name}`,

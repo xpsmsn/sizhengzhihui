@@ -1,56 +1,16 @@
 // AI生成
-// Daily, weekly and monthly reports. Windows are Beijing calendar based and written into the report;
+// Weekly and monthly reports. Windows are Beijing calendar based and written into the report;
 // missed schedule points are caught up; regeneration creates a revision. What every issue carries is
-// decided by rule: a daily from edition.ts without a model; a weekly or monthly is compiled from its
-// dailies and a model only writes its overview and introductions, from the brief in the industry pack
-// (industry/prompts/report-period*.md).
-import { z } from "zod";
-import { EDITION_TIMES, REPORTS, SITE } from "@aihot/site";
-import { PLAIN_TERMS, RELEASE } from "@aihot/industry/taxonomy";
-import { promptText, promptVersion } from "../editorial/prompts.ts";
-import { modelFor } from "../editorial/models.ts";
-import { ENTITIES, isRelease } from "../editorial/vocabulary.ts";
-import { addDays, beijingAt, beijingDate, beijingTime, isoWeekLabel, isoWeekRange, monthRange } from "@aihot/contracts/time";
-import { sql } from "../db.ts";
-import { logError } from "../lib/log-error.ts";
-import { chatJson } from "../providers/llm.ts";
-import { completeReceipt } from "../providers/receipts.ts";
-import { shutdownSignal } from "../jobs/queue.ts";
-import { emit } from "../modules.ts";
-import { arrangeDaily, candidates, dailyEdition, sectionOf, SECTION_ORDER, type Candidate, type EditionEntry } from "./edition.ts";
-
+// decided by rule: the selected reports of its period; a model only writes its overview and
+// introductions, from the brief in the industry pack (industry/prompts/report-period*.md).
 export const REPORT_VERSION = promptVersion("report-period", "report-period-sections", "report-period-no-sections");
-
-/**
- * The masthead's figures, counted in events: sources over every report its entries cite; releases
- * (`modelsReleased`, its public name) are the entries of the pack's headline launch kind (RELEASE: its
- * category and its tag, so not a ranking or a test) that a maker announced itself, new that day. An
- * industry without such a kind has no release figure.
- */
-export function dailyMetrics(main: EditionEntry[]) {
-  return {
-    totalEvents: main.length,
-    sourcesCount: new Set(main.flatMap((e) => [e.entry.sourceId, ...(e.entry.related ?? []).map((r) => r.sourceId)])).size,
-    ...(RELEASE ? { modelsReleased: main.filter((e) => isRelease(e.category, e.tags) && !e.previous && e.authority < 3).length } : {}),
-    firstPartyEvents: main.filter((e) => e.entry.firstParty).length,
-  };
-}
-
-type ReportKind = "daily" | "weekly" | "monthly";
-
-/** How many events an issue already published carries; nothing when it does not exist yet. */
+type ReportKind = "weekly" | "monthly";
 async function savedReport(kind: ReportKind, key: string) {
   const [row] = await sql<{ entries: number }[]>`
-    SELECT coalesce(CASE WHEN kind = 'daily' THEN (content->'metrics'->>'totalEvents')::int ELSE jsonb_array_length(content->'storyOrder') END, 0) AS entries
+    SELECT coalesce(jsonb_array_length(content->'storyOrder'), 0) AS entries
     FROM reports WHERE kind = ${kind} AND key = ${key}`;
   return row;
 }
-
-/**
- * Without a reason (the scheduled run) only a missing issue is written: one already published stays as
- * it is. With a reason (an explicit regeneration) the issue is replaced and the edition it replaces is
- * kept as a revision. Says whether the issue was written.
- */
 async function saveReport(kind: ReportKind, key: string, start: Date, end: Date, content: Record<string, unknown>, reason: string | undefined, model: string | null, receiptIds: number[]): Promise<boolean> {
   return sql.begin(async (tx) => {
     const insert = async () => (await tx`INSERT INTO reports (kind, key, window_start, window_end, content, generated_at, model, origin)
@@ -68,78 +28,20 @@ async function saveReport(kind: ReportKind, key: string, start: Date, end: Date,
         written = true;
       } else written = await insert();
     }
-    // A new issue changes the latest page, the archive, its neighbours' navigation and the report feeds.
     if (written) await emit("reportsChanged", { reason: `${kind} ${key} published` }, tx);
     for (const id of receiptIds) await completeReceipt(tx, id);
     return written;
   });
 }
-
-/** "10 月 4 日 08:00": one end of a quiet issue's window, as its lead paragraph names it. */
-function windowPoint(at: Date): string {
-  const day = beijingDate(at);
-  return `${Number(day.slice(5, 7))} 月 ${Number(day.slice(8, 10))} 日 ${beijingTime(at)}`;
-}
-
-/**
- * Daily report for Beijing date D covers the 24 hours up to the site's edition time on D (EDITION_TIMES).
- * Its most important entry leads, in its own words, and the next three are today's highlights. A window
- * the editors judged with nothing new in it still has its issue: no entries, and a lead that says so
- * (REPORTS.quiet).
- */
-export async function composeDaily(date: string, reason?: string): Promise<{ key: string; entries: number }> {
-  const previous = await savedReport("daily", date);
-  if (previous && reason === undefined) return { key: date, entries: previous.entries };
-  const end = beijingAt(date, EDITION_TIMES.daily);
-  const start = new Date(end.getTime() - 86400000);
-  const edition = await dailyEdition(date, start, end);
-  // Nothing judged in the window is a failure upstream, not a quiet day: the run fails and is caught up later.
-  if (edition.entries.length === 0 && edition.stats.judgedReports === 0) throw new Error(`daily ${date}: nothing judged in its window`);
-  const issue = arrangeDaily(edition.entries);
-  const [lead, ...rest] = issue.main;
-  const content = {
-    date,
-    lead: lead
-      ? { title: lead.entry.title, leadParagraph: lead.entry.summary }
-      : { title: REPORTS.quiet.title, leadParagraph: REPORTS.quiet.paragraph.replace("{start}", windowPoint(start)).replace("{end}", windowPoint(end)) },
-    leadItemId: lead?.entry.itemId ?? null,
-    highlights: rest.slice(0, 3).map((e) => e.entry.itemId),
-    sections: SECTION_ORDER
-      .map((label) => ({ label, items: issue.main.filter((e) => sectionOf(e.category) === label).map((e) => e.entry) }))
-      .filter((s) => s.items.length > 0),
-    flashes: issue.flashes.map((e) => e.entry),
-    metrics: dailyMetrics(issue.main),
-    windowStart: start.toISOString(),
-    windowEnd: end.toISOString(),
-    generator: { version: REPORT_VERSION, ...edition.stats, ...issue.stats },
-  };
-  await saveReport("daily", date, start, end, content, reason, null, []);
-  return { key: date, entries: issue.main.length };
-}
-
-/** A weekly's or monthly's size: the events it carries, chosen and ordered by rule. */
 const PERIOD_EVENTS = { weekly: 20, monthly: 30 } as const;
-/** A section is introduced once it carries this many events; one or two are read faster than introduced. */
 const INTRO_EVENTS = 3;
-/** The longest overview and introduction an issue prints; the brief asks for less, writers overshoot. */
 const OVERVIEW_CHARS = { weekly: 240, monthly: 340 } as const;
 const INTRO_CHARS = 90;
-/** The brief's values for each kind: its name, its span and how long its overview should be. */
 const BRIEF = {
   weekly: { kindName: "周报", span: "一周", sentences: "三句话", chars: "160" },
   monthly: { kindName: "月报", span: "个月", sentences: "三到四句话", chars: "240" },
 } as const;
-
-export const PeriodSchema = z.object({
-  overview: z.string().max(1500).catch(""),
-  sections: z.record(z.string(), z.string().max(600)).catch({}),
-});
-
-/**
- * The writer's brief for a week or month: its events as chosen, ordered and grouped by rule. It writes
- * the overview and the introductions of the sections large enough for one, and decides nothing about
- * what the issue carries.
- */
+export const PeriodSchema = z.object({ overview: z.string().max(1500).catch(""), sections: z.record(z.string(), z.string().max(600)).catch({}), });
 export function periodPrompt(kind: "weekly" | "monthly", startDate: string, endDateInclusive: string, groups: Array<{ label: string; items: Candidate[] }>) {
   const list = groups.map((g) => [`【${g.label}】`, ...g.items.map((e) => `- ${e.title}｜${e.summary.slice(0, 140)}`)].join("\n")).join("\n");
   const introduced = groups.filter((g) => g.items.length >= INTRO_EVENTS).map((g) => g.label);
@@ -152,17 +54,8 @@ export function periodPrompt(kind: "weekly" | "monthly", startDate: string, endD
     user: `本期：${startDate} 至 ${endDateInclusive}\n${list}`,
   };
 }
-
 const COMPANY_NAMES = Object.values(ENTITIES).map((e) => [e.name, ...e.aliases, ...(e.otherNames ?? [])].map((n) => n.toLowerCase()));
-/** Words a writer may use that name nothing in particular: the pack's plain terms and the site's name. */
 const PLAIN = new Set([...PLAIN_TERMS, SITE.name.toLowerCase()]);
-
-/**
- * Whether written text names only what the listed items name: every capitalised or numbered Latin token
- * (Acme, Nova-2.5, X1), every figure of three or more digits or with a decimal point or percent (845,
- * 129.3, 40%) and every company of the vocabulary appears in the items' own words; a company may be named
- * in either language (谷歌 for Google).
- */
 export function grounded(text: string, corpus: string): boolean {
   const known = corpus.toLowerCase();
   const companies = COMPANY_NAMES.filter((names) => names.some((n) => known.includes(n)));
@@ -173,8 +66,6 @@ export function grounded(text: string, corpus: string): boolean {
   const mentioned = COMPANY_NAMES.filter((names) => names.some((n) => /\p{Script=Han}/u.test(n) && lower.includes(n)));
   return words.every((w) => named(w.toLowerCase())) && figures.every((f) => known.includes(f)) && mentioned.every((names) => companies.includes(names));
 }
-
-/** The leading whole sentences of a text that fit in `max` characters; null when not even the first does. */
 export function fitted(text: string, max: number): string | null {
   let out = "";
   for (const sentence of text.trim().match(/[^。！？]+(?:[。！？]+[」”’）]*|$)/g) ?? []) {
@@ -183,24 +74,13 @@ export function fitted(text: string, max: number): string | null {
   }
   return out.trim() || null;
 }
-
-/**
- * A weekly or monthly, compiled from the dailies dated in the period. Its events, their order and their
- * sections are decided by rule: the first event leads and the next three are the highlights. A model
- * only writes the overview and the introductions of sections with three or more events; text naming
- * anything the events do not name is not used, and overlong text keeps the leading sentences that fit.
- * Without a usable overview the issue is saved with none (see periodOverview).
- */
 async function composePeriod(kind: "weekly" | "monthly", key: string, startDate: string, endDateInclusive: string, reason: string | undefined) {
   const previous = await savedReport(kind, key);
   if (previous && reason === undefined) return { key, entries: previous.entries };
-  // The dailies' windows run from the edition time the day before the first to that time on the last.
-  const start = beijingAt(addDays(startDate, -1), EDITION_TIMES.daily);
-  const end = beijingAt(endDateInclusive, EDITION_TIMES.daily);
-  // 日报已取消出刊：周期报告直接从精选集取数（不再汇编日报）。
+  const start = beijingAt(addDays(startDate, -1), EDITION_TIMES.cutoff);
+  const end = beijingAt(endDateInclusive, EDITION_TIMES.cutoff);
   const selected = await candidates(start, end);
   const top = selected.slice(0, PERIOD_EVENTS[kind]);
-  // 这个周期没有够格的内容：不出这一期，也不算失败（下次运行再看，仍是空就继续跳过）。
   if (!top.length) return null;
   const issues = Math.round((end.getTime() - start.getTime()) / 86_400_000);
   const groups = SECTION_ORDER
@@ -221,11 +101,7 @@ async function composePeriod(kind: "weekly" | "monthly", key: string, startDate:
     if (shutdownSignal.signal.aborted) throw error;
     console.error(JSON.stringify({ level: "warn", msg: "period writer failed; the issue goes out with its plain overview", report: `${kind}:${key}`, error: logError(error) }));
   }
-  const usable = (text: string | undefined, max: number) => {
-    const fit = fitted(text ?? "", max);
-    return fit && grounded(fit, corpus) ? fit : null;
-  };
-  // Without a usable one the read layer says what the issue carries, naming only what is still public.
+  const usable = (text: string | undefined, max: number) => { const fit = fitted(text ?? "", max); return fit && grounded(fit, corpus) ? fit : null; };
   const overview = usable(written.overview, OVERVIEW_CHARS[kind]);
   const intro = (g: { label: string; items: Candidate[] }) => g.items.length >= INTRO_EVENTS ? usable(written.sections[g.label], INTRO_CHARS) : null;
   const [lead] = top as [Candidate, ...Candidate[]];
@@ -247,34 +123,22 @@ async function composePeriod(kind: "weekly" | "monthly", key: string, startDate:
   await saveReport(kind, key, start, end, content, reason, model, receiptId === null ? [] : [receiptId]);
   return { key, entries: top.length };
 }
-
 export async function composeWeekly(label: string, reason?: string) {
   const range = isoWeekRange(label);
   if (!range) throw new Error(`bad week label ${label}`);
   return composePeriod("weekly", label, range.start, range.end, reason);
 }
-
 export async function composeMonthly(label: string, reason?: string) {
   const range = monthRange(label);
   if (!range) throw new Error(`bad month label ${label}`);
   return composePeriod("monthly", label, range.start, range.end, reason);
 }
-
-/** The newest daily due by `now`: today's from its edition time (Beijing), yesterday's before. */
-export function dueDaily(now = new Date()): string {
-  const today = beijingDate(now);
-  return beijingTime(now) >= EDITION_TIMES.daily ? today : addDays(today, -1);
-}
-
-/** The newest weekly due by `now`: the last complete ISO week from its edition time on Monday, the one before until then. */
 export function dueWeekly(now = new Date()): string {
   const today = beijingDate(now);
   const dow = (new Date(`${today}T00:00:00Z`).getUTCDay() + 6) % 7;
   const due = dow > 0 || beijingTime(now) >= EDITION_TIMES.weekly;
   return isoWeekLabel(addDays(today, -dow - (due ? 7 : 14)));
 }
-
-/** The newest monthly due by `now`: the last complete month from its edition time on the 1st, the one before until then. */
 export function dueMonthly(now = new Date()): string {
   const [y, m, d] = beijingDate(now).split("-").map(Number) as [number, number, number];
   const due = d > 1 || beijingTime(now) >= EDITION_TIMES.monthly;
@@ -282,23 +146,11 @@ export function dueMonthly(now = new Date()): string {
   const month = (y * 12 + (m - 1) - back);
   return `${Math.floor(month / 12)}-${String((month % 12) + 1).padStart(2, "0")}`;
 }
-
 const nextWeek = (label: string) => isoWeekLabel(addDays(isoWeekRange(label)!.start, 7));
-const nextMonth = (label: string) => {
-  const [y, m] = label.split("-").map(Number) as [number, number];
-  return m === 12 ? `${y + 1}-01` : `${y}-${String(m + 1).padStart(2, "0")}`;
-};
-
-/**
- * The scheduled run (every half hour): every issue due by `now` that does not exist yet, oldest first.
- * The newest one appears at the first run after it falls due (above); a long stop or an older gap is
- * filled too. A kind with no issue yet only gets its latest due one. An issue that fails does not hold
- * up the others; at most `limit` issues are written per run, the next run continues.
- */
+const nextMonth = (label: string) => { const [y, m] = label.split("-").map(Number) as [number, number]; return m === 12 ? `${y + 1}-01` : `${y}-${String(m + 1).padStart(2, "0")}`; };
 export async function composeDueReports(now = new Date(), limit = 8): Promise<{ generated: string[]; failed: string[] }> {
   const generated: string[] = [];
   const failed: string[] = [];
-  // 日报已取消出刊：只补周报、月报；/daily 的历史归档仍可访问（见 daily-archive 路由）。
   const kinds: Array<{ kind: ReportKind; due: string; next: (k: string) => string; compose: (k: string) => Promise<unknown> }> = [
     { kind: "weekly", due: dueWeekly(now), next: nextWeek, compose: composeWeekly },
     { kind: "monthly", due: dueMonthly(now), next: nextMonth, compose: composeMonthly },
@@ -321,3 +173,124 @@ export async function composeDueReports(now = new Date(), limit = 8): Promise<{ 
   if (failed.length) throw new Error(`reports: ${failed.join(", ")} failed${generated.length ? `; ${generated.join(", ")} written` : ""}`);
   return { generated, failed };
 }
+// AI生成
+// A classification correction moves the same frozen entry; it never composes another issue or pays
+// a writer. The override, publication, report revisions and audit commit in the caller's transaction.
+interface Entry { itemId: string; firstParty?: boolean; role?: string; [key: string]: unknown }
+interface Group { heading?: string; summary?: unknown; storyRefs?: Entry[]; [key: string]: unknown }
+interface Content { themes?: Group[]; metrics?: Record<string, number>; [key: string]: unknown }
+export async function correctReportClassification(tx: Tx, articleId: string, reason: string): Promise<boolean> {
+  const [item] = await tx<{ category: string | null }[]>`SELECT category FROM publications WHERE article_id=${articleId}`;
+  if (!item?.category) return false;
+  const reports = await tx<{ id: number; kind: string; content: Content; revision: number; generated_at: Date }[]>`
+    SELECT id,kind,content,revision,generated_at FROM reports
+    WHERE content @> ${tx.json({ themes: [{ storyRefs: [{ itemId: articleId }] }] })}
+    ORDER BY id FOR UPDATE`;
+  let changed = false;
+  for (const report of reports) {
+    const content = structuredClone(report.content);
+    const groups = content.themes ?? [];
+    const from = groups.find(g => g.storyRefs?.some(e => e.itemId === articleId));
+    if (!from || !SECTION_ORDER.includes(from.heading ?? "")) continue;
+    const label = sectionOf(item.category);
+    if (from.heading !== label) {
+      const moving = from.storyRefs!.filter(e => e.itemId === articleId);
+      from.storyRefs = from.storyRefs!.filter(e => e.itemId !== articleId);
+      let target = groups.find(g => g.heading === label);
+      if (!target) { target = { heading: label, storyRefs: [] }; groups.push(target); }
+      target.storyRefs!.push(...moving);
+      from.summary = null; target.summary = null;
+    }
+    const arranged = groups.filter(g => g.storyRefs?.length).sort((a, b) => SECTION_ORDER.indexOf(a.heading!) - SECTION_ORDER.indexOf(b.heading!));
+    content.themes = arranged;
+    if (JSON.stringify(content) === JSON.stringify(report.content)) continue;
+    await tx`INSERT INTO report_revisions (report_id,revision,content,generated_at,reason)
+      VALUES (${report.id},${report.revision},${tx.json(report.content as never)},${report.generated_at},${`classification ${articleId}: ${reason}`})`;
+    await tx`UPDATE reports SET content=${tx.json(content as never)},revision=revision+1,updated_at=now() WHERE id=${report.id}`;
+    changed = true;
+  }
+  if (changed) await emit("reportsChanged", { reason: `report classification ${articleId}` }, tx);
+  return changed;
+}
+// AI生成
+// What a period report carries. A period carries its selected reports: public, not backfill, attributed
+// by the later of arrival and release, and not released long after they happened. Sections are the
+// industry pack's (industry/taxonomy.ts CATEGORIES).
+export const SECTION_OF: Record<string, string> = Object.fromEntries(CATEGORIES.map((c) => [c.key, c.section]));
+export const SECTION_ORDER: readonly string[] = [...new Set(CATEGORIES.map((c) => c.section))];
+const DEFAULT_SECTION = SECTION_OF.industry ?? SECTION_ORDER.at(-1)!;
+export const sectionOf = (category: string | null) => SECTION_OF[category ?? ""] ?? DEFAULT_SECTION;
+export interface ReportEntry {
+  itemId: string;
+  factId: string | null;
+  storyPublicId: string | null;
+  title: string;
+  summary: string;
+  sourceName: string;
+  sourceUrl: string;
+  sourceId: string;
+  firstParty: boolean;
+  role: string;
+  score: number | null;
+  publishedAt: string;
+}
+export interface Candidate extends ReportEntry {
+  category: string | null;
+  factKey: string;
+}
+type ReportRow = RepresentativeIdentity & { id: string; title: string; summary: string | null; url: string; category: string | null; tags: string[]; score: number | null; first_party: boolean; body_mode: "full" | "summary"; timeline_at: Date; source_id: string; source_name: string; source_kind: string; fact_id: number | null; fact_public_id: string | null; story_id: number | null; story_public_id: string | null; };
+const REPORT_FIELDS = sql`p.article_id AS id, p.title, p.summary, p.url, p.category, p.tags, p.score, (s.tier = 'T1') AS first_party, p.body_mode, p.timeline_at,
+  ${REPRESENTATIVE_COLUMNS}, s.id AS source_id, s.name AS source_name, s.kind AS source_kind,
+  f.id AS fact_id, f.public_id AS fact_public_id, st.id AS story_id, st.public_id::text AS story_public_id`;
+export async function periodReports(start: Date, end: Date): Promise<ReportRow[]> {
+  return sql.begin("isolation level read committed", async (tx) => {
+    await tx`SELECT pg_advisory_xact_lock(hashtext('report_candidates'))`;
+    return tx<ReportRow[]>`
+      SELECT ${REPORT_FIELDS}
+      FROM publications p JOIN sources s ON s.id = p.source_id
+      LEFT JOIN facts f ON f.id = p.fact_id AND ${ownFactEvidenceCondition()}
+      LEFT JOIN stories st ON st.id = f.story_id
+      -- Attribute each item by the later of arrival and release; either range can use its index.
+      WHERE p.visibility = 'public' AND p.selected AND NOT p.backfill
+        AND (
+          (p.visible_after <= p.timeline_at AND p.timeline_at >= ${start} AND p.timeline_at < ${end})
+          OR (p.visible_after > p.timeline_at AND p.visible_after >= ${start} AND p.visible_after < ${end})
+        )
+        AND p.timeline_at >= ${start}::timestamptz - interval '24 hours'`;
+  });
+}
+function roleOf(kind: string, official: boolean): string {
+  if (official) return kind === "x_search" ? "X·官方" : "官方";
+  if (kind === "x_search") return "X·KOL";
+  if (kind === "mp_account") return "公众号";
+  return "媒体";
+}
+function reportEntry(r: ReportRow): ReportEntry {
+  return { itemId: r.id, factId: r.fact_public_id, storyPublicId: r.story_public_id, title: r.title, summary: r.summary ?? "", sourceName: r.source_name, sourceUrl: r.url, sourceId: r.source_id, firstParty: r.first_party, role: roleOf(r.source_kind, representativePriority(r) < 3), score: r.score, publishedAt: r.timeline_at.toISOString(), };
+}
+const factKeyOf = (r: ReportRow) => r.fact_public_id ?? `a:${r.id}`;
+function groupBy<T>(rows: T[], key: (row: T) => string): Map<string, T[]> {
+  const out = new Map<string, T[]>();
+  for (const row of rows) out.set(key(row), [...(out.get(key(row)) ?? []), row]);
+  return out;
+}
+export async function candidates(start: Date, end: Date): Promise<Candidate[]> {
+  const rows = await periodReports(start, end);
+  return [...groupBy(rows, factKeyOf)]
+    .map(([factKey, members]): Candidate => { const r = pickRepresentative(members); return { ...reportEntry(r), category: r.category, factKey }; })
+    .sort((a, b) => (b.score ?? 0) - (a.score ?? 0));
+}
+import { z } from "zod";
+import { EDITION_TIMES, SITE } from "@aihot/site";
+import { CATEGORIES, PLAIN_TERMS, RELEASE } from "@aihot/industry/taxonomy";
+import { ENTITIES, isRelease, promptText, promptVersion } from "../editorial/writing.ts";
+import { modelFor } from "../editorial/models.ts";
+import { addDays, beijingAt, beijingDate, beijingTime, isoWeekLabel, isoWeekRange, monthRange } from "@aihot/contracts/time";
+import { sql, type Tx } from "../db.ts";
+import { logError } from "../lib/log-error.ts";
+import { chatJson } from "../providers/llm.ts";
+import { completeReceipt } from "../providers/receipts.ts";
+import { shutdownSignal } from "../jobs/queue.ts";
+import { emit } from "../modules.ts";
+import { REPRESENTATIVE_COLUMNS, pickRepresentative, representativePriority, type RepresentativeIdentity } from "../publication/scope.ts";
+import { evidenceCondition, listedCondition, ownFactEvidenceCondition } from "../publication/scope.ts";

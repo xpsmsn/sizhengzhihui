@@ -5,9 +5,7 @@ import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { parseArgs } from "node:util";
 import { FIRST_ONLINE_MIGRATION, migrationPlan } from "./migration-safety.ts";
-
 const isMigration = (file: string) => /^(database\/migrations|modules\/[^/]+\/migrations)\/[^/]+\.sql$/.test(file);
-
 export function checkMigrations(root: string, base: string): string[] {
   const git = (...args: string[]) => execFileSync("git", args, { cwd: root, encoding: "utf8", maxBuffer: 16 * 1024 * 1024 });
   const before = new Set(git("ls-tree", "-r", "--name-only", base).split("\n").filter(isMigration));
@@ -31,7 +29,6 @@ export function checkMigrations(root: string, base: string): string[] {
   }
   return problems;
 }
-
 if (import.meta.main) {
   const { values } = parseArgs({ options: { base: { type: "string", default: "HEAD" } } });
   const problems = checkMigrations(path.resolve(import.meta.dirname, ".."), values.base!);

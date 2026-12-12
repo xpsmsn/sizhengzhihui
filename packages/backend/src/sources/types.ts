@@ -1,6 +1,5 @@
 // AI生成
 import type { MaterialInput } from "../content/materials.ts";
-
 export interface SourceRow {
   id: string;
   name: string;
@@ -14,20 +13,11 @@ export interface SourceRow {
   cursor: Record<string, any> | null;
   fail_count: number;
 }
-
-/**
- * What a fetcher found on a listing, before identity and timeline rules are applied. Whether the
- * article page is then fetched for a body is decided per source (jobs/content.ts route); an entry
- * that has no page says so with bodyStatus "none".
- */
-export type Candidate = Omit<MaterialInput, "sourceId" | "via"> & {
-  categories?: string[];
-};
-
+export type Candidate = Omit<MaterialInput, "sourceId" | "via"> & { categories?: string[]; };
 export class FetchError extends Error {
   readonly status: number | null;
   constructor(message: string, status: number | null = null) {
     super(message);
     this.status = status;
   }
-}
+}

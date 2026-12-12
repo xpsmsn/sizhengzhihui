@@ -23,42 +23,22 @@ import {
   type AnalysisRun,
   type AnalyzeInputArticle,
 } from "@aihot/backend/editorial/analyze";
-import { importSelectBenchRun } from "@aihot/backend/admin/selectbench";
+import { importSelectBenchRun } from "@aihot/backend/admin/settings";
 import { evalModels, pmap, positiveInt, safeReportNamePart, usageFor } from "./eval-tools.ts";
-
-// Without options: the site's gold set (site.ts DEPLOYMENT.selectionGold), else the whole of .data/gold.jsonl
-// (up to 200 cases), swept over a wide range of thresholds.
 const own = DEPLOYMENT.selectionGold;
 const defaults = own
   ? { gold: own.file, n: String(own.sample), split: own.split, sweep: own.sweep }
   : { gold: ".data/gold.jsonl", n: "200", split: "all", sweep: [40, 90] };
-
-const { values } = parseArgs({
-  options: {
-    gold: { type: "string", default: defaults.gold },
-    models: { type: "string" },
-    n: { type: "string", default: defaults.n },
-    split: { type: "string", default: defaults.split },
-    concurrency: { type: "string", default: "6" },
-    seed: { type: "string", default: "7" },
-    label: { type: "string" },
-    "no-import": { type: "boolean", default: false },
-  },
-});
-
+const { values } = parseArgs({ options: { gold: { type: "string", default: defaults.gold }, models: { type: "string" }, n: { type: "string", default: defaults.n }, split: { type: "string", default: defaults.split }, concurrency: { type: "string", default: "6" }, seed: { type: "string", default: "7" }, label: { type: "string" }, "no-import": { type: "boolean", default: false }, }, });
 interface GoldRow {
   caseId: string;
   material: { title: string; originalTitle: string | null; publishedAt: string | null; sourceName: string; bodyZh: string | null; bodyOriginal: string | null };
   sourceFacts: { sourceKind: string; sourceTier?: string; firstParty?: boolean; language?: string | null };
-  /** Optional: a split (e.g. development / holdout) and a stratum for reading the mistakes. */
   samplingContext?: { benchmarkSplit?: string; samplingStratum?: string };
   gold: { decision: "select" | "reject" | "either" };
 }
-
 const rows: GoldRow[] = readFileSync(path.resolve(REPO_ROOT, values.gold!), "utf8")
   .split("\n").filter((l) => l.trim() && !l.trim().startsWith("//")).map((l) => JSON.parse(l));
-
-// Deterministic stratified sample.
 function rng(seed: number) {
   let s = seed >>> 0;
   return () => ((s = (s * 1664525 + 1013904223) >>> 0) / 2 ** 32);
@@ -68,7 +48,6 @@ const pool = values.split === "all" ? rows : rows.filter((r) => r.samplingContex
 const shuffled = pool.map((r) => ({ r, k: rand() })).sort((a, b) => a.k - b.k).map((x) => x.r);
 const sample = shuffled.slice(0, positiveInt(values.n!, "n"));
 const concurrency = positiveInt(values.concurrency!, "concurrency");
-
 function toInput(r: GoldRow): AnalyzeInputArticle {
   const m = r.material;
   const isX = r.sourceFacts.sourceKind === "x_search";
@@ -88,14 +67,10 @@ function toInput(r: GoldRow): AnalyzeInputArticle {
     source: { name: m.sourceName, kind: r.sourceFacts.sourceKind, tier: r.sourceFacts.sourceTier ?? "T2", firstParty: r.sourceFacts.firstParty ?? false },
   };
 }
-
 const models = await evalModels(values.models, "score");
-
 const report: Record<string, unknown> = {};
 for (const model of models) {
   const started = Date.now();
-  // Two gold cases can have different source metadata / thresholds while rendering the same score prompt.
-  // Share only that score result (including a failure); prefilter and threshold semantics remain per case.
   const scoreRequests = new Map<string, Promise<{ scores: AnalysisRun["scores"]; receiptIds: number[]; error: string | null }>>();
   const results = await pmap(sample, concurrency, async (r) => {
     const input = toInput(r);
@@ -106,13 +81,11 @@ for (const model of models) {
         const run: AnalysisRun = { prefilter, scores: null, writing: null, structure: null };
         return { r, out: normalizeAnalysis(run), receiptIds, error: null as string | null };
       }
-
       const threshold = tierThreshold(input.source.tier);
       if (threshold === null) {
         const run: AnalysisRun = { prefilter, scores: null, writing: null, structure: null };
         return { r, out: normalizeAnalysis(run), receiptIds, error: null as string | null };
       }
-
       const key = buildScoreInput(input);
       let request = scoreRequests.get(key);
       if (!request) {
@@ -126,8 +99,6 @@ for (const model of models) {
       const shared = await request;
       receiptIds.push(...shared.receiptIds);
       if (shared.error) return { r, out: null, receiptIds, error: shared.error };
-
-      // Model output is independent of source tier; the decision threshold is not.
       const scores = shared.scores ? { ...shared.scores, threshold } : null;
       const run: AnalysisRun = { prefilter, scores, writing: null, structure: null };
       return { r, out: normalizeAnalysis(run), receiptIds, error: null as string | null };
@@ -161,7 +132,6 @@ for (const model of models) {
     wallSeconds: Math.round((Date.now() - started) / 1000),
   };
   console.log(JSON.stringify(summary));
-  // Threshold sweep on the raw attention score (selection rule = relevance pass && score >= t).
   const sweep: Array<Record<string, number>> = [];
   for (let t = defaults.sweep[0]; t <= defaults.sweep[1]; t += 2) {
     let a = 0, b = 0, c = 0, d = 0;
@@ -175,19 +145,7 @@ for (const model of models) {
     sweep.push({ t, acc: +((a + d) / Math.max(1, a + b + c + d)).toFixed(3), P: +P.toFixed(3), R: +R.toFixed(3), F1: +((2 * P * R) / Math.max(1e-9, P + R)).toFixed(3), sel: +((a + b) / Math.max(1, a + b + c + d)).toFixed(3) });
   }
   console.log(sweep.map((s) => `  t=${s.t} acc=${s.acc} P=${s.P} R=${s.R} F1=${s.F1} sel=${s.sel}`).join("\n"));
-  const cases = results.map((x) => ({
-    caseId: x.r.caseId,
-    title: x.r.material.title,
-    stratum: x.r.samplingContext?.samplingStratum ?? null,
-    gold: x.r.gold.decision,
-    decision: x.out ? (x.out.selected ? "select" : "reject") : null,
-    score: x.out?.score ?? null,
-    relevance: x.out?.relevance ?? null,
-    category: x.out?.category ?? null,
-    reason: x.out?.reasonZh ?? null,
-    receiptId: x.receiptIds[0] ?? null,
-    error: x.error,
-  }));
+  const cases = results.map((x) => ({ caseId: x.r.caseId, title: x.r.material.title, stratum: x.r.samplingContext?.samplingStratum ?? null, gold: x.r.gold.decision, decision: x.out ? (x.out.selected ? "select" : "reject") : null, score: x.out?.score ?? null, relevance: x.out?.relevance ?? null, category: x.out?.category ?? null, reason: x.out?.reasonZh ?? null, receiptId: x.receiptIds[0] ?? null, error: x.error, }));
   report[model] = { summary, sweep, mistakes, cases };
 }
 const outDir = path.join(REPO_ROOT, ".data/eval");
@@ -201,4 +159,4 @@ if (!values["no-import"]) {
   const run = await importSelectBenchRun({ meta, models: report }, values.label ?? `${values.split} ${sample.length} 条 · ${Object.keys(report).join(" / ")}`, "script:eval-selection");
   console.log(`SelectBench run: ${run.id}`);
 }
-await closeDb();
+await closeDb();

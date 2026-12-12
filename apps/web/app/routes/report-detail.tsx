@@ -1,4 +1,3 @@
-// AI生成
 import { data, useLoaderData } from "react-router";
 import type { Route } from "./+types/report-detail";
 import type { ReportDetail, ReportNavigationResponse, ReportKind } from "@aihot/contracts/site";
@@ -10,14 +9,13 @@ import { beijingDate } from "@aihot/contracts/time";
 import { ReportLayout } from "../features/report/ReportLayout";
 import { ReportPaper, reportOutline } from "../features/report/ReportPaper";
 import { KIND_LABEL, feedLink, kindFromPath } from "../features/report/format";
-import type { Screen } from "../components/shell/screens";
+import type { Screen } from "../components/shell/nav";
 
-export const handle: Screen = { tab: "daily", name: "日报" };
+export const handle: Screen = { tab: "insights", name: "报告" };
 export { pageHeaders as headers } from "../lib/api.server";
 export const { clientLoader, shouldRevalidate } = pageReuse<typeof loader>();
 
 const PATTERN: Record<ReportKind, RegExp> = {
-  daily: /^\d{4}-\d{2}-\d{2}$/,
   weekly: /^\d{4}-W\d{2}$/,
   monthly: /^\d{4}-\d{2}$/,
 };
@@ -39,7 +37,7 @@ export function meta({ loaderData }: Route.MetaArgs) {
   const description = r.lead?.leadParagraph ?? r.overview?.slice(0, 150) ?? `${SITE.name} ${r.key} ${subjectAfter("的", KIND_LABEL[r.kind])}。`;
   const path = `/${r.kind}/${r.key}`;
   return [...pageMeta({
-    title: r.kind === "daily" ? `${withSubject("日报")} ${r.key}` : r.title.replace(`${SITE.name} ${KIND_LABEL[r.kind]}`, withSubject(KIND_LABEL[r.kind])),
+    title: r.title.replace(`${SITE.name} ${KIND_LABEL[r.kind]}`, withSubject(KIND_LABEL[r.kind])),
     description,
     path,
     image: `/og/reports/${r.kind}/${r.key}.png`,
@@ -50,9 +48,5 @@ export function meta({ loaderData }: Route.MetaArgs) {
 
 export default function ReportDetailPage() {
   const { report, index, today } = useLoaderData<typeof loader>();
-  return (
-    <ReportLayout kind={report.kind} index={index} current={report.key} today={today} outline={reportOutline(report)}>
-      <ReportPaper report={report} index={index} />
-    </ReportLayout>
-  );
+  return <ReportLayout kind={report.kind} index={index} current={report.key} today={today} outline={reportOutline(report)}><ReportPaper report={report} index={index} /></ReportLayout>;
 }

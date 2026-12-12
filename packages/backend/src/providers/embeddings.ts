@@ -8,20 +8,14 @@ import { sha256 } from "../lib/ids.ts";
 import { z } from "zod";
 import { ModelOutputError } from "./llm.ts";
 import { completeReceipt, paidRequest, ProviderRejectedError, rejectReceivedResponse } from "./receipts.ts";
-
 const own = !!credential("models", "EMBEDDING_API_KEY");
 export const EMBEDDING_MODEL = process.env.EMBEDDING_MODEL || (own ? "text-embedding-3-small" : "text-embedding-v4");
-/** Requested dimensions, when the provider takes the parameter (0 leaves it to the model). */
 export const EMBEDDING_DIMS = Number(process.env.EMBEDDING_DIMS ?? (own ? 0 : 1024));
 const SERVICE = own ? "embedding" : "dashscope";
-/** A vector of the configured size; a stored one of another size (EMBEDDING_DIMS changed) is computed again. */
 const VECTOR = EMBEDDING_DIMS > 0 ? z.array(z.number()).length(EMBEDDING_DIMS) : z.array(z.number()).min(1);
-
-/** Embeddings are paid model calls: MODEL_CALLS_ENABLED=false switches them off like every other call. */
 export function embeddingsAvailable(): boolean {
   return config.modelCallsEnabled && !!(credential("models", "EMBEDDING_API_KEY") ?? credential("models", "DASHSCOPE_API_KEY"));
 }
-
 async function embedBatch(texts: string[], subject: string): Promise<{ vectors: number[][]; receiptId: number }> {
   if (!config.modelCallsEnabled) throw new Error("Model calls are disabled (MODEL_CALLS_ENABLED=false)");
   const base = own ? credential("models", "EMBEDDING_BASE_URL") ?? "https://api.openai.com/v1" : credential("models", "DASHSCOPE_BASE_URL") ?? "https://dashscope.aliyuncs.com/compatible-mode/v1";
@@ -58,10 +52,6 @@ async function embedBatch(texts: string[], subject: string): Promise<{ vectors: 
     throw new ModelOutputError(`Embedding response is unusable for ${subject}: ${String(error).slice(0, 300)}`, receipt.receiptId);
   }
 }
-
-// array_send avoids formatting each float as decimal on the database. Its one-dimensional real[]
-// payload has a 20-byte header, then a four-byte length and a float4 per coordinate. Keep shapes
-// rejected by the text-array reader invalid so the usual replacement path still handles them.
 function storedVector(data: Buffer): number[] | null {
   if (data.readInt32BE(0) !== 1 || data.readInt32BE(16) !== 1) return null;
   const vector = new Array<number>(data.readInt32BE(12));
@@ -71,8 +61,6 @@ function storedVector(data: Buffer): number[] | null {
   }
   return vector;
 }
-
-/** Returns the stored embeddings of report texts, computing and storing the missing ones. */
 export async function ensureEmbeddings(items: Array<{ id: string; text: string }>): Promise<Map<string, number[]>> {
   const out = new Map<string, number[]>();
   if (items.length === 0) return out;

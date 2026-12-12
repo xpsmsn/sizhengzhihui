@@ -20,9 +20,9 @@ before(async () => { web = await startWebServer(api); });
 after(() => web.stop());
 
 for (const [tab, names] of [
-  ['rss', ['/feed/daily.xml', '/feed/weekly.xml', '/feed/monthly.xml']],
-  ['api', ['/api/v1/dailies/latest', '/api/v1/weeklies/latest', '/api/v1/monthlies/latest']],
-  ['mcp', [MCP_TOOL_NAMES.daily, MCP_TOOL_NAMES.weekly, MCP_TOOL_NAMES.monthly]],
+  ['rss', ['/feed/weekly.xml', '/feed/monthly.xml']],
+  ['api', ['/api/v1/weeklies/latest', '/api/v1/monthlies/latest']],
+  ['mcp', [MCP_TOOL_NAMES.weekly, MCP_TOOL_NAMES.monthly]],
 ] as const) {
   test(`the ${tab} panel exposes all report entry points`, async () => {
     const response = await fetch(`${web.origin}/agent?tab=${tab}`);

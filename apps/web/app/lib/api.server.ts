@@ -1,14 +1,12 @@
-// AI生成
-// Server-side HTTP client for route loaders, and the cache lifetimes routes give their pages. The web
-// process never touches the database; SSR reads the api over loopback with keep-alive, one or two
-// requests per page.
 import { data, redirect, type HeadersArgs } from "react-router";
 import { logError } from "./errors.server.ts";
 
-/** Where the api listens (API_BASE_URL, set by the deployment); development uses the default. */
+// Server-side HTTP client for route loaders, and the cache lifetimes routes give their pages. The web
+// process never touches the database; SSR reads the api over loopback with keep-alive, one or two
+// requests per page.
+
 export const API_BASE_URL = process.env.API_BASE_URL || "http://127.0.0.1:3001";
 
-/** An api answer other than 2xx. A merged story answers 308 with the story it now lives in. */
 class ApiError extends Error {
   readonly status: number;
   readonly mergedInto: string | null;
@@ -63,10 +61,8 @@ export async function loadOr404<T>(path: string, opts: { busyRedirect?: string; 
   }
 }
 
-/** Browsers keep a page at most this long, so a withdrawal reaches them within minutes. */
 export const BROWSER_MAX_SECONDS = 300;
 
-/** How long shared caches may keep a page that has no data to reuse; the web server writes its final cache headers (server.ts). */
 export function edgeTtl(seconds: number): Record<string, string> {
   return { "Cache-Control": `public, s-maxage=${seconds}` };
 }
@@ -92,7 +88,27 @@ export function cachedPage<T extends object>(seconds: number, value: T, upstream
   );
 }
 
-/** The `headers` export of a page whose loader returns `cachedPage`. */
 export function pageHeaders({ loaderHeaders }: HeadersArgs) {
   return loaderHeaders;
+}
+
+export async function adminGet<T>(request: Request, path: string): Promise<T> {
+  const res = await fetch(`${API_BASE_URL}${path}`, {
+    headers: { accept: "application/json", cookie: request.headers.get("cookie") ?? "", "user-agent": request.headers.get("user-agent") ?? "" },
+    signal: AbortSignal.any([request.signal, AbortSignal.timeout(30_000)]),
+  });
+  if (res.status === 401) {
+    const url = new URL(request.url);
+    throw redirect(`/api/auth/login?${new URLSearchParams({ return: url.pathname + url.search })}`);
+  }
+  if (res.status === 404) throw data({ message: "not_found" }, { status: 404 });
+  if (!res.ok) {
+    let detail = `api ${res.status}`;
+    try {
+      detail = ((await res.json()) as { detail?: string }).detail ?? detail;
+    } catch {
+    }
+    throw data({ message: detail }, { status: res.status >= 500 ? 503 : res.status });
+  }
+  return (await res.json()) as T;
 }

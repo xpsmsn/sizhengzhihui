@@ -2,23 +2,15 @@
 // One body representation for the web page, Markdown export and full RSS: whitelisted HTML.
 // External HTML is never executed; images keep their original src and are signed at read time.
 import * as cheerio from "cheerio";
+import type { AnyNode } from "domhandler";
 import sanitizeHtml from "sanitize-html";
-import { isNonArticleImage } from "../lib/image-url.ts";
-
+import { isNonArticleImage } from "../lib/url.ts";
 const ALLOWED_TAGS = [
   "p", "br", "hr", "h2", "h3", "h4", "h5", "ul", "ol", "li", "blockquote", "pre", "code", "table", "thead", "tbody",
   "tfoot", "tr", "th", "td", "caption", "a", "img", "figure", "figcaption", "strong", "em", "b", "i", "u", "s", "del",
   "sup", "sub", "mark", "span", "dl", "dt", "dd", "picture", "video",
 ];
-
-/** A class naming a promotion block (msr-promo, promo-box …), not text such as "promotion". */
 const PROMO_CLASS = /(?:^|[-_])promo(?:$|[-_])/i;
-
-/**
- * Promotions a site places inside its posts and rotates between loads (Microsoft Research puts a
- * different podcast or product box into each post of its feed). They are no part of the post, and
- * keeping them made every fetch look like a new version of the article.
- */
 function dropPromotions(html: string): string {
   if (!/promo/i.test(html)) return html;
   const $ = cheerio.load(html, null, false);
@@ -27,87 +19,36 @@ function dropPromotions(html: string): string {
     .remove();
   return $.html();
 }
-
-/**
- * Elements whose content is never article text: dropped with everything inside, where other unknown
- * tags are only unwrapped. A page's <template> blocks held hundreds of thousands of characters of
- * base64 that surfaced as paragraphs.
- */
 const DROP_WHOLE = [
   "script", "style", "noscript", "textarea", "option", "iframe", "object", "embed", "applet", "form", "input", "select",
   "button", "label", "fieldset", "legend", "svg", "link", "meta", "base", "title", "head", "template", "audio",
   "map", "area", "frame", "frameset", "track", "source", "param",
-  // MathML is unwrapped to its text; its LaTeX source and embedded markup are not text.
   "annotation", "annotation-xml", "mglyph",
 ];
-
 export function sanitizeBody(html: string, baseUrl?: string): string {
   const cleaned = sanitizeHtml(dropPromotions(html), {
     allowedTags: ALLOWED_TAGS,
     nonTextTags: DROP_WHOLE,
-    allowedAttributes: {
-      a: ["href", "title"],
-      img: ["src", "alt", "width", "height", "title"],
-      video: ["src", "poster", "width", "height"],
-      code: ["class"],
-      pre: ["class"],
-      th: ["colspan", "rowspan", "align"],
-      td: ["colspan", "rowspan", "align"],
-      span: [],
-    },
+    allowedAttributes: { a: ["href", "title"], img: ["src", "alt", "width", "height", "title"], video: ["src", "poster", "width", "height"], code: ["class"], pre: ["class"], th: ["colspan", "rowspan", "align"], td: ["colspan", "rowspan", "align"], span: [], },
     allowedClasses: { code: [/^language-[\w-]+$/], pre: [/^language-[\w-]+$/] },
     allowedSchemes: ["http", "https"],
     allowedSchemesByTag: { img: ["http", "https", "data"] },
     allowProtocolRelative: true,
-    transformTags: {
-      h1: "h2",
-      h6: "h5",
-      div: (tagName, attribs) => ({ tagName: "p", attribs }),
-      section: "p",
-      article: "p",
-      a: (tagName, attribs) => ({
-        tagName,
-        attribs: { ...attribs, ...(attribs.href ? { href: resolveUrl(attribs.href, baseUrl) } : {}) },
-      }),
-      img: (tagName, attribs) => {
-        const src = unwrapProxyUrl(attribs["data-src"] || attribs["data-original"] || attribs.src || "");
-        return { tagName, attribs: { ...attribs, src: resolveUrl(src, baseUrl) } };
-      },
-      video: (tagName, attribs) => ({
-        tagName,
-        attribs: { ...attribs, ...(attribs.poster ? { poster: resolveUrl(unwrapProxyUrl(attribs.poster), baseUrl) } : {}) },
-      }),
-    },
-    // Empty paragraphs go in normalizeBlocks, which sees nested images: a frame only knows its direct
-    // children, and a paragraph holding a linked chart (<p><a><img></a></p>) looked empty here.
+    transformTags: { h1: "h2", h6: "h5", div: (tagName, attribs) => ({ tagName: "p", attribs }), section: "p", article: "p", a: (tagName, attribs) => ({ tagName, attribs: { ...attribs, ...(attribs.href ? { href: resolveUrl(attribs.href, baseUrl) } : {}) }, }), img: (tagName, attribs) => { const src = unwrapProxyUrl(attribs["data-src"] || attribs["data-original"] || attribs.src || ""); return { tagName, attribs: { ...attribs, src: resolveUrl(src, baseUrl) } }; }, video: (tagName, attribs) => ({ tagName, attribs: { ...attribs, ...(attribs.poster ? { poster: resolveUrl(unwrapProxyUrl(attribs.poster), baseUrl) } : {}) }, }), },
     exclusiveFilter: (frame) =>
       (frame.tag === "img" && (!frame.attribs.src || isNonArticleImage(frame.attribs.src, frame.attribs.width, frame.attribs.height))) ||
       (frame.tag === "a" && !frame.text.trim() && !frame.mediaChildren?.length),
   });
   return normalizeBlocks(cleaned);
 }
-
 const BLOCK_TAGS = new Set(["p", "h2", "h3", "h4", "h5", "ul", "ol", "li", "blockquote", "pre", "table", "figure", "hr", "dl", "picture", "video"]);
-
-/**
- * Re-parses the sanitised HTML the way browsers do: a block element closes an open paragraph, so
- * containers turned into <p> (nested divs) no longer leave nested or empty paragraphs behind. Empty
- * paragraphs are dropped and loose top-level text is wrapped in its own paragraph.
- */
 export function normalizeBlocks(html: string): string {
   const $ = cheerio.load(html, null, false);
-  $("p").each((_, el) => {
-    const p = $(el);
-    if (!p.text().trim() && !p.find("img, video, picture").length) p.remove();
-  });
+  $("p").each((_, el) => { const p = $(el); if (!p.text().trim() && !p.find("img, video, picture").length) p.remove(); });
   const out: string[] = [];
   let run: string[] = [];
   let meaningful = false;
-  const flush = () => {
-    if (meaningful) out.push(`<p>${run.join("").trim()}</p>`);
-    run = [];
-    meaningful = false;
-  };
+  const flush = () => { if (meaningful) out.push(`<p>${run.join("").trim()}</p>`); run = []; meaningful = false; };
   for (const node of $.root().contents().toArray()) {
     if (node.type === "tag" && BLOCK_TAGS.has(node.name)) {
       flush();
@@ -120,19 +61,75 @@ export function normalizeBlocks(html: string): string {
   flush();
   return out.join("").trim();
 }
-
-/**
- * Short blocks a news page puts after the article (TechCrunch ends in "Topics", "Subscribe for the
- * industry's biggest tech news", "Latest in AI"). Only headings and calls to action without a full
- * stop, only at the very end of an extracted page, one block at a time: an article's own sentences stay.
- */
 const TRAILING_CHROME = [
   /^topics$/i, /^tags?$/i, /^latest in [\p{L}\s&-]{1,30}$/iu, /^latest (?:news|stories)$/i, /^most (?:popular|read)$/i,
   /^related (?:articles|posts|stories|content|reading|coverage)$/i, /^more (?:stories|articles|news)$/i, /^(?:keep reading|read next|up next)$/i,
   /^(?:you (?:might|may) also like|recommended(?: for you)?)$/i, /^(?:subscribe|sign up)\b.{0,80}$/i, /^share (?:this|on)\b.{0,40}$/i,
   /^follow us\b.{0,40}$/i, /^advertisement$/i,
 ];
-
+const CREDIT_LINES = [
+  /^[（(【\[]?\s*(?:责任编辑|责编|编辑|审核|校对|审稿|来源|转自|转载自|本文转载自|原文来源)\s*[：:]/u,
+  /^(?:免责声明|版权声明|网站声明|法律声明|版权所有|京ICP|沪ICP)/u,
+];
+const LEADING_META = /^\s*[\d\s年月日号.\-—:：/　]*(?:发布时间|发表时间|时间|来源|作者|编辑|责编|责任编辑|字号|打印|打印本页|分享到|收藏|扫一扫|阅读次数|点击量)/u;
+const BREADCRUMB = /^\s*(?:当前位置|您现在的位置|当前位置：|首页\s*[>》>|]|Home\s*[>》>|])/u;
+const collapse = (s: string) => s.replace(/\s+/g, " ").trim();
+function linkShare($: cheerio.CheerioAPI, el: AnyNode): number {
+  const total = collapse($(el).text()).length;
+  if (!total) return 0;
+  const linked = $(el).find("a").toArray().reduce((sum, a) => sum + collapse($(a).text()).length, 0);
+  return linked / total;
+}
+const LOGO_TEXT = /^\W*(?:site |official |company |home )?logo\W*$/i;
+const LOGO_FILE = /^(?:logos?|logo[-_.]\d*|[\w-]*[-_.]logos?)$/i;
+function isSiteLogo(src: string, alt: string, title: string): boolean {
+  if (LOGO_TEXT.test(alt) || LOGO_TEXT.test(title)) return true;
+  const file = src.split(/[?#]/)[0]!.split("/").pop() ?? "";
+  return LOGO_FILE.test(file.replace(/\.[a-z0-9]+$/i, ""));
+}
+function isFurnitureImage($: cheerio.CheerioAPI, img: AnyNode): boolean {
+  const node = $(img);
+  const src = node.attr("src") ?? "";
+  if (isNonArticleImage(src, node.attr("width"), node.attr("height"))) return true;
+  return isSiteLogo(src, node.attr("alt") ?? "", node.attr("title") ?? "");
+}
+function isLeadingChrome($: cheerio.CheerioAPI, el: AnyNode): boolean {
+  const node = $(el);
+  const text = collapse(node.text());
+  if (!text) {
+    if (!node.find("img, video, picture").length) return false;
+    return node.find("img").toArray().every((img) => isFurnitureImage($, img));
+  }
+  if (text.length > 160) return false;
+  if (linkShare($, el) >= 0.5) return true;
+  if (BREADCRUMB.test(text) || LEADING_META.test(text)) return true;
+  const first = node.get(0);
+  if (first && "tagName" in first && /^(?:ul|ol|dl)$/i.test(String(first.tagName))) {
+    const items = node.find("li, dd, dt").toArray().map((li) => collapse($(li).text()));
+    if (items.length && items.reduce((sum, t) => sum + t.length, 0) / items.length <= 14) return true;
+  }
+  return false;
+}
+export function trimLeadingChrome(html: string): string {
+  const $ = cheerio.load(html, null, false);
+  let removed = false;
+  for (const node of $.root().children().toArray()) {
+    if ("tagName" in node && /^h[1-6]$/i.test(String(node.tagName))) {
+      const text = collapse($(node).text());
+      if (text.length <= 160 && (LEADING_META.test(text) || CREDIT_LINES.some((re) => re.test(text)))) {
+        $(node).remove();
+        removed = true;
+      }
+      continue;
+    }
+    if (!isLeadingChrome($, node)) break;
+    $(node).remove();
+    removed = true;
+  }
+  return removed ? $.html() : html;
+}
+const DISCLAIMER_MARKER = /^(?:免责声明|版权声明|网站声明|法律声明|版权说明)/u;
+const CLAUSE_LINE = /^[（(【\[]?\s*(?:[①②③④⑤⑥⑦⑧⑨⑩]|[一二三四五六七八九十]+[、.)）]|\d+[、.)）])\s*/u;
 export function trimTrailingChrome(html: string): string {
   const $ = cheerio.load(html, null, false);
   let blocks = $.root().children().toArray();
@@ -140,30 +137,37 @@ export function trimTrailingChrome(html: string): string {
   while (blocks.length > 1) {
     const last = $(blocks[blocks.length - 1]!);
     const text = collapse(last.text());
-    if (last.find("img, video, picture").length || /[.。!！?？:：]$/.test(text) || !TRAILING_CHROME.some((re) => re.test(text))) break;
+    const credit = CREDIT_LINES.some((re) => re.test(text));
+    if (!credit && (last.find("img, video, picture").length || /[.。!！?？:：]$/.test(text) || !TRAILING_CHROME.some((re) => re.test(text)))) break;
     last.remove();
     blocks = blocks.slice(0, -1);
     removed = true;
   }
+  const tail: AnyNode[] = [];
+  for (let i = blocks.length - 1; i >= 0; i -= 1) {
+    const text = collapse($(blocks[i]!).text());
+    if (CREDIT_LINES.some((re) => re.test(text)) || CLAUSE_LINE.test(text)) {
+      tail.unshift(blocks[i]!);
+      continue;
+    }
+    break;
+  }
+  if (tail.length > 1 && tail.some((node) => DISCLAIMER_MARKER.test(collapse($(node).text())))) {
+    for (const node of tail) $(node).remove();
+    removed = true;
+  }
   return removed ? $.html() : html;
 }
-
-const collapse = (s: string) => s.replace(/\s+/g, " ").trim();
-
+export function cleanBody(html: string, baseUrl?: string): string {
+  return trimLeadingChrome(trimTrailingChrome(sanitizeBody(html, baseUrl)));
+}
 const OWN_PROXY = /^(?:https?:\/\/[^/?#]+)?\/api\/img-proxy\?/i;
-
-/**
- * The image an address of our own image proxy stands for. Older bodies were saved with the proxy's
- * relative address (`/api/img-proxy?u=…&exp=…&sig=…`); resolved against the article's own site it
- * pointed nowhere. The source image is the `u` it wraps, signed again when a page is served.
- */
 export function unwrapProxyUrl(src: string): string {
   const s = src.trim();
   if (!OWN_PROXY.test(s)) return src;
   const u = new URLSearchParams(s.slice(s.indexOf("?") + 1).replace(/&amp;/g, "&")).get("u");
   return u && /^https?:\/\//i.test(u) ? u : src;
 }
-
 function resolveUrl(href: string, base?: string): string {
   if (!href) return href;
   try {
@@ -172,27 +176,18 @@ function resolveUrl(href: string, base?: string): string {
     return href;
   }
 }
-
 const escHtml = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
-
-// A bare address ends at whitespace, CJK text, full-width punctuation or emoji; trailing sentence
-// punctuation belongs to the sentence, not the link.
 const BARE_URL = /https?:\/\/[^\s<>"^`{|}　-〿㐀-䶿一-鿿＀-￯぀-ヿ가-힯☀-➿️‍\u{1f300}-\u{1faff}]+/gu;
 const TRAILING_PUNCT = /[.,;:!?*'"”’»…、。，；：！？）\]】}」』》]+$/;
 const INLINE = /(`[^`\n]+`|\*\*[^*\n]+\*\*|\[[^\]\n]+\]\(https?:\/\/[^)\s]+\))/g;
-
-/** An address without a closing bracket it never opened ("(see https://a.b/c)" keeps its ")"). */
 function balanced(url: string): string {
   let u = url;
   while (u.endsWith(")") && (u.match(/\(/g)?.length ?? 0) < (u.match(/\)/g)?.length ?? 0)) u = u.slice(0, -1);
   return u;
 }
-
 function link(href: string, text: string): string {
   return `<a href="${escHtml(href)}" target="_blank" rel="noopener noreferrer nofollow">${escHtml(text)}</a>`;
 }
-
-/** Escaped text with its bare addresses made into links. */
 function linkify(text: string): string {
   let out = "";
   let last = 0;
@@ -204,27 +199,16 @@ function linkify(text: string): string {
   }
   return out + escHtml(text.slice(last));
 }
-
-/** Inline code, **bold** and [text](url), then bare addresses; everything else escaped. */
 function inline(text: string): string {
   return text
     .split(INLINE)
-    .map((part, i) => {
-      if (i % 2 === 0) return linkify(part);
-      if (part.startsWith("`")) return `<code>${escHtml(part.slice(1, -1))}</code>`;
-      if (part.startsWith("**")) return `<strong>${linkify(part.slice(2, -2))}</strong>`;
-      const m = /^\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)$/.exec(part)!;
-      return link(m[2]!, m[1]!);
-    })
+    .map((part, i) => { if (i % 2 === 0) return linkify(part); if (part.startsWith("`")) return `<code>${escHtml(part.slice(1, -1))}</code>`; if (part.startsWith("**")) return `<strong>${linkify(part.slice(2, -2))}</strong>`; const m = /^\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)$/.exec(part)!; return link(m[2]!, m[1]!); })
     .join("");
 }
-
 const LIST_ITEM = /^[ \t]*([-*+•]|\d+[.)])[ \t]+/;
 const ORDERED = /^[ \t]*\d+[.)][ \t]+/;
 const QUOTE = /^[ \t]*>[ \t]?/;
 const HEADING = /^(#{1,6})[ \t]+(.+)$/;
-
-/** One blank-line separated block: fenced code, a quote, a list, a heading, or a paragraph. */
 function block(para: string): string {
   if (para.startsWith("```")) {
     const code = para.replace(/^```[^\n]*\n?/, "").replace(/\n?```$/, "");
@@ -243,12 +227,6 @@ function block(para: string): string {
   }
   return `<p>${para.split("\n").map(inline).join("<br>")}</p>`;
 }
-
-/**
- * Plain text to HTML, for sources that only give text (X posts, translations): paragraphs and line
- * breaks, the few Markdown marks people type (code, bold, links, lists, quotes, headings) and safe
- * links for bare addresses. The text is never taken as HTML.
- */
 export function textToHtml(text: string): string {
   return text
     .replace(/\r\n?/g, "\n")
@@ -257,4 +235,4 @@ export function textToHtml(text: string): string {
     .filter(Boolean)
     .map(block)
     .join("");
-}
+}

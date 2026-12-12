@@ -9,17 +9,14 @@
 //
 // 注意：重新评估会对每篇触发一次计费的模型调用。先在后台"设置 → 付费请求上限"里确认额度。
 import { closeDb, sql } from "@aihot/backend/db";
-
 const args = process.argv.slice(2);
 const run = args.includes("--run");
 const sourceId = args.find((a) => !a.startsWith("--"))?.trim() || null;
 const tag = `reanalyze:${new Date().toISOString().slice(0, 10)}`;
-
 const [{ count }] = await sql<{ count: number }[]>`
   SELECT count(*)::int AS count FROM articles a
   WHERE EXISTS (SELECT 1 FROM analyses an WHERE an.article_id = a.id)
     AND (${sourceId}::text IS NULL OR a.source_id = ${sourceId})`;
-
 if (!run) {
   console.log(`[试算] 将重新评估 ${count} 篇${sourceId ? `（信源 ${sourceId}）` : ""}文章。`);
   console.log("确认后加 --run 执行：node scripts/reanalyze.ts --run" + (sourceId ? ` ${sourceId}` : ""));

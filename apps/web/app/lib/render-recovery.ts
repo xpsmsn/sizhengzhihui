@@ -1,5 +1,3 @@
-// AI生成
-// A public render error can outlive its deployment: replace an outdated document once per tab.
 import { isRouteErrorResponse } from "react-router";
 import type { HydrationOptions } from "react-dom/client";
 
@@ -14,7 +12,6 @@ export function createRenderErrorHandler(documentRelease: string | null) {
       || !documentRelease || documentRelease === "dev" || checking) return;
     checking = true;
     try {
-      // If storage is blocked, manual reload stays available without risking a reload loop.
       const storage = window.sessionStorage;
       if (storage.getItem(RECOVERY_RELEASE_KEY) === documentRelease) return;
       const response = await fetch("/api/health", { cache: "no-store", signal: AbortSignal.timeout(5_000) });
@@ -26,7 +23,6 @@ export function createRenderErrorHandler(documentRelease: string | null) {
       storage.setItem(RECOVERY_RELEASE_KEY, documentRelease);
       window.location.reload();
     } catch {
-      // An unavailable health check or storage must leave the original error and retry visible.
     } finally {
       checking = false;
     }

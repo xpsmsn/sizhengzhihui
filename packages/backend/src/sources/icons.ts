@@ -5,14 +5,10 @@
 import { sql } from "../db.ts";
 import { guardedFetch, DEFAULT_UA } from "../lib/http-fetch.ts";
 import { produceImage } from "../media/images.ts";
-
 const BATCH = 200;
-// A site without an icon rarely grows one; 公众号 misses are mostly WeChat turning the server away for a while.
 const RETRY_DAYS = 30;
 const MP_RETRY_DAYS = 3;
 const MP_PAUSE_MS = 3000;
-
-/** X accounts: the avatar on the account's own latest post, kept current as avatars change. */
 async function refreshXAvatars(): Promise<number> {
   const rows = await sql`
     UPDATE sources s SET icon_url = x.avatar
@@ -27,8 +23,6 @@ async function refreshXAvatars(): Promise<number> {
     RETURNING s.id`;
   return rows.length;
 }
-
-/** A page's HTML; 公众号 article pages run to several megabytes, home pages rarely past four. */
 async function page(url: string, maxBytes = 4_000_000): Promise<{ html: string; url: string } | null> {
   try {
     const res = await guardedFetch(url, { timeoutMs: 15_000, maxBytes, headers: { "user-agent": DEFAULT_UA, accept: "text/html,*/*;q=0.8" } });
@@ -37,8 +31,6 @@ async function page(url: string, maxBytes = 4_000_000): Promise<{ html: string; 
     return null;
   }
 }
-
-/** Icons a page declares, best first: touch icons (large PNGs), then sized icons, then the rest, then /favicon.ico. */
 export function iconCandidates(html: string, base: string): string[] {
   const found: Array<{ href: string; score: number }> = [];
   for (const tag of html.match(/<link\b[^>]*>/gi) ?? []) {
@@ -51,27 +43,21 @@ export function iconCandidates(html: string, base: string): string[] {
     try {
       found.push({ href: new URL(href, base).toString(), score });
     } catch {
-      // unusable href
     }
   }
   const ordered = found.sort((a, b) => b.score - a.score).map((f) => f.href);
   return [...new Set([...ordered, new URL("/favicon.ico", base).toString()])];
 }
-
-/** The first candidate the image proxy can turn into an avatar (which also warms its cache). */
 async function firstUsable(candidates: string[]): Promise<string | null> {
   for (const url of candidates.slice(0, 5)) {
     try {
       await produceImage(url, "avatar");
       return url;
     } catch {
-      // try the next one
     }
   }
   return null;
 }
-
-/** The site behind a source: the host most of its recent reports live on, else its configured address. */
 function homeOf(articleUrls: string[], config: Record<string, unknown>): string | null {
   const origins = articleUrls.flatMap((u) => {
     try {
@@ -91,10 +77,8 @@ function homeOf(articleUrls: string[], config: Record<string, unknown>): string 
     return null;
   }
 }
-
 async function findIcon(kind: string, articleUrls: string[], config: Record<string, unknown>): Promise<string | null> {
   if (kind === "mp_account") {
-    // WeChat answers bursts with "未知错误": take the account's two latest articles, slowly.
     for (const url of articleUrls.slice(0, 2)) {
       await new Promise((r) => setTimeout(r, MP_PAUSE_MS));
       const p = await page(url, 10_000_000);
@@ -108,8 +92,6 @@ async function findIcon(kind: string, articleUrls: string[], config: Record<stri
   const p = await page(home);
   return firstUsable(p ? iconCandidates(p.html, p.url) : [`${home}/favicon.ico`]);
 }
-
-/** Sites and 公众号 without an icon: a batch per run, looking again after RETRY_DAYS (公众号: MP_RETRY_DAYS). */
 async function findMissingIcons(): Promise<{ checked: number; found: number }> {
   const due = await sql<{ id: string; kind: string; config: Record<string, unknown>; urls: string[] | null }[]>`
     SELECT s.id, s.kind, s.config, a.urls
@@ -127,7 +109,6 @@ async function findMissingIcons(): Promise<{ checked: number; found: number }> {
   }
   return { checked: due.length, found };
 }
-
 export async function refreshSourceIcons() {
   const x = await refreshXAvatars();
   const sites = await findMissingIcons();

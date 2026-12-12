@@ -10,7 +10,7 @@ cd myhot
 node scripts/init-env.ts --llm-key <你的模型 API Key>
 ```
 
-`init-env.ts` 会生成 `.env`，填好随机密钥和管理员密码，并把密码打印一次。机器上没有 Node 的话，把 `.env.example` 复制成 `.env`，自己填 `ADMIN_PASSWORD`（至少 12 位）、`SESSION_SECRET`、`IMG_PROXY_SIGN_SECRET`、`POSTGRES_PASSWORD`（各用 `openssl rand -hex 32` 生成）和 `LLM_API_KEY`。
+`init-env.ts` 会生成 `.env`，填好随机密钥和管理员密码，并把密码打印一次。机器上没有 Node 的话，把 `.env.example` 复制成 `.env`，自己填 `ADMIN_PASSWORD`（至少 12 位）、`SESSION_SECRET`、`IMG_PROXY_SIGN_SECRET`（各用 `openssl rand -hex 32` 生成）和 `LLM_API_KEY`。
 
 启动前检查 `.env` 的 `SITE_URL`：本机试用保留 `http://localhost:3000`；部署到服务器时改成读者实际访问的地址。例如通过服务器 IP 访问时（把示例 IP 换成自己的）：
 
@@ -76,6 +76,26 @@ docker compose run --rm setup && docker compose up -d
 新迁移遇到长期占锁会报出文件名和等待超时，先处理占锁事务，再重跑 setup，不要跳过迁移或改写迁移账本。并发索引创建中断可能留下无效索引：核实报错中的对象后，用 `DROP INDEX CONCURRENTLY <索引名>` 清理该失败索引再重跑；有效但定义不同的同名索引须先核对差异。这些保护不改变上述 Docker 更新顺序，跨旧版本升级仍可能执行历史上的破坏性迁移。
 
 下面按时间从新到旧列出每次更新要注意的事。
+
+#### 近期关注同源、日报下线与发布时间精度（2026 年 12 月 5 日）
+
+**公开接口版本升到 5.0.0**（主版本，因为接口里有字段与端点被移除或改变含义）。升级前请确认调用方能接受下面的变化。
+
+**机器出口与网页同源**：`/api/v1/hot-topics` 与 MCP 的 `get_hot_topics` 不再读 48 小时多源热度榜（思政内容单信源，该榜恒为空），改读与网页「近期关注」完全相同的一份列表——近 14 天精选、按编辑评分排序、同一事件只占一席。字段形状不变（`rank`、`id`、`title`、`source`、`links`、`sourceCount`、`signalCount`、`sourceNames`、`latestAt`），但含义变了：`signalCount` 与 `participantCount` 恒为 0（近期关注是编辑评分榜，不统计讨论参与方），`sourceCount` 是该事件的公开报道信源数，`links.original` 指向原文而不是事件页，`links.story` 只在该条目有事件时出现。请不要再把 `signalCount`/`participantCount` 当成热度指标使用。
+
+**日报彻底下线**（按 AGENTS.md「停用功能要连代码、测试、文档、状态一起删」）：
+
+- 移除的端点：`/api/v1/dailies`、`/api/v1/dailies/latest`、`/api/v1/dailies/{date}`、`/api/v1/agent/daily`、`/api/v1/agent/daily/{date}`，以及 MCP 工具 `sizhengzhihui_get_daily`。
+- 移除的 RSS：`/feed/daily.xml`。
+- 移除的页面：`/daily/archive`（「日报合订本」，此前就是 404 死链）。
+- **数据影响**：`reports` 表里 `kind='daily'` 的历史行不再被任何出口读取，也不会自动删除。生产库实测该类行为 0 行，因此本次下线不会丢使用者数据；若你的库里仍有历史日报行，它们会留在库中成为孤儿数据，可在确认不再需要后自行清理。`reports.kind` 的 CHECK 约束仍允许 `'daily'`（该约束写在已发布的历史迁移里，按约定不可改写），但代码已不再写入这一类。
+- 周期报告（周报、月报）不受影响：它们本就改为直接从精选集取数，不再汇编日报。
+
+**政策解读换了地址**：政策解读此前借用日报空出来的 `/daily` 地址，现改为 `/insights`（`/insights/{articleId}` 为单篇解读）。旧地址 `/daily` 与 `/daily/*` 现在 301 到对应的新地址（保留查询串），外链不会断。导航、站点地图、RSS、`llms.txt`、Agent 接入说明与分享图都已同步。
+
+**发布时间精度**：新增迁移 `0067_publication_time.sql`，给 `articles` 加可空列 `publication_time`，保存发布方给出的原始精度（只有日期就存 `YYYY-MM-DD`，有时刻才存完整 ISO）。旧行不回填（午夜的 timestamp 无法还原原始精度），靠再次采集时自愈。渲染层据此决定显示时刻还是「无时刻」，时间轴与详情页不再出现假的 `00:00`。
+
+自己维护 `site/site.ts` 的站点：若你的站还配着日报相关的 `EDITION_TIMES.daily`、`EDITION_WHEN.daily`、`REPORTS.quiet`、`REPORTS.descriptions.daily`，需要删掉；`EDITION_TIMES.cutoff` 是新的取数截止时刻，替代原先日报的出刊时刻。
 
 #### 原帖展示与引擎同步（2026 年 10 月 6 日）
 

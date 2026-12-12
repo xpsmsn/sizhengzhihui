@@ -4,7 +4,7 @@
 // ledger → grouping → deliveries. Visibility changes and manual corrections go through editorial
 // overrides with a version check, are re-projected to every public exit, and are audited.
 import { z } from "zod";
-import { correctReportClassification } from "../reports/correct.ts";
+import { correctReportClassification } from "../reports/compose.ts";
 import type { AdminContentChain, AdminContentRow, AdminPublication, BeforeJson } from "@aihot/contracts/admin";
 import { ARTICLE_ID_PATTERN, CATEGORY_KEYS } from "@aihot/contracts/taxonomy";
 import { sql, type Tx } from "../db.ts";
@@ -13,11 +13,10 @@ import { queueProcessing } from "../jobs/content.ts";
 import { identityKeyForUrl, normalizeUrl } from "../lib/url.ts";
 import { publishArticleTx, setSeoDecision } from "../publication/publish.ts";
 import { emit } from "../modules.ts";
-import { requestRegroup } from "../events/corrections.ts";
+import { requestRegroup } from "../events/group.ts";
 import { computeHotRanking, storedHotRanking } from "../events/hot.ts";
 import { audit, auditHistory, Conflict } from "../audit.ts";
 import { sha256, stableJson } from "../lib/ids.ts";
-
 interface PublicationDateMaterial {
   id: string;
   identity_key: string;
@@ -33,8 +32,6 @@ interface PublicationDateMaterial {
   backfill_reason: string | null;
   updated_at: Date;
 }
-
-/** A reviewed historical date correction; independent discovery order and editorial state are retained. */
 export function publicationDateCorrectionPlan(article: PublicationDateMaterial, publishedAt: string, now = Date.now()) {
   const date = new Date(publishedAt);
   if (!Number.isFinite(date.getTime()) || date.toISOString() !== publishedAt) throw new Error("发布时间必须是完整、有效的 UTC ISO 日期");
@@ -51,21 +48,16 @@ export function publicationDateCorrectionPlan(article: PublicationDateMaterial, 
   return { articleId: article.id, version: article.revision, hash, before, after, timelineFollowsPublication,
     changed: before.publishedAt !== publishedAt };
 }
-
-/** Read-only plan for the operator's evidence and exact version/hash approval. */
 export async function previewPublicationDateCorrection(id: string, publishedAt: string) {
   const [article] = await sql<PublicationDateMaterial[]>`SELECT * FROM articles WHERE id=${id}`;
   return article ? publicationDateCorrectionPlan(article, publishedAt) : null;
 }
-
 interface PublicationDateCorrectionResult {
   articleId: string;
   revision: number;
   status: "corrected" | "unchanged";
   publishedAt: string;
 }
-
-/** Corrects verified historical metadata without revising material, buying analysis or changing selection. */
 export async function correctPublicationDate(id: string, input: { version: number; hash: string; publishedAt: string; requestId: string; reason: string }, actor: string): Promise<PublicationDateCorrectionResult> {
   z.object({ version: z.number().int().positive(), hash: z.string().regex(/^[0-9a-f]{64}$/), publishedAt: z.string(),
     requestId: z.string().regex(/^[\w-]{8,80}$/), reason: z.string().trim().min(1) }).parse(input);
@@ -82,7 +74,6 @@ export async function correctPublicationDate(id: string, input: { version: numbe
     const plan = publicationDateCorrectionPlan(article, input.publishedAt);
     if (article.revision !== input.version || plan.hash !== input.hash) throw new Conflict("材料或日期已被修改，请重新核对日期校正预览");
     if (!plan.changed) return { articleId: id, revision: article.revision, status: "unchanged", publishedAt: input.publishedAt };
-    // Everything except date/order and freshness metadata must be identical after projection.
     const [previous] = await tx<{ decision: unknown }[]>`SELECT to_jsonb(p)-ARRAY['published_at','timeline_at','sort_at','revision','updated_at'] AS decision FROM publications p WHERE article_id=${id}`;
     await tx`UPDATE articles SET published_at=${new Date(plan.after.publishedAt)},published_at_claim=${new Date(plan.after.publishedAtClaim)},
       timeline_at=${new Date(plan.after.timelineAt)},updated_at=now() WHERE id=${id}`;
@@ -103,7 +94,6 @@ export async function correctPublicationDate(id: string, input: { version: numbe
     return result;
   });
 }
-
 export async function searchContent(q: string): Promise<BeforeJson<AdminContentRow>[]> {
   const term = q.trim();
   if (!term) return [];
@@ -112,7 +102,6 @@ export async function searchContent(q: string): Promise<BeforeJson<AdminContentR
            p.visibility, p.selected, p.score
     FROM articles a JOIN sources s ON s.id = a.source_id LEFT JOIN publications p ON p.article_id = a.id
     WHERE ${where} ORDER BY a.discovered_at DESC, a.id LIMIT 50`;
-  // Exact lookups use the identity indexes; a title search must not force a full-table join for an ID.
   if (ARTICLE_ID_PATTERN.test(term)) {
     const found = await read(sql`a.id = ${term}`);
     if (found.length) return found;
@@ -121,9 +110,7 @@ export async function searchContent(q: string): Promise<BeforeJson<AdminContentR
   if (url) return read(sql`a.url IN (${term}, ${url}) OR a.identity_key IN (${identityKeyForUrl(term)}, ${identityKeyForUrl(term, { keepFragment: true })})`);
   return read(sql`a.title ILIKE ${`%${term}%`} OR p.title ILIKE ${`%${term}%`}`);
 }
-
 type Chain = BeforeJson<AdminContentChain>;
-
 export async function contentChain(id: string): Promise<Chain | null> {
   const [article] = await sql<Chain["article"][]>`
     SELECT a.id, a.source_id, a.url, a.identity_key, a.title, a.author, a.language, a.published_at, a.published_at_claim, a.discovered_at,
@@ -152,8 +139,6 @@ export async function contentChain(id: string): Promise<Chain | null> {
   ]);
   return { article, discoveries, revisions, analyses, publication: publication[0] ?? null, override: override[0] ?? null, ledger, membership, decisions, deliveries, history };
 }
-
-/** Whether the current hot ranking shows the article: as an event's representative or among its reports. */
 async function inHotRanking(id: string, tx: Tx): Promise<boolean> {
   const ranking = await storedHotRanking(tx);
   if (!ranking?.entries.length) return false;
@@ -161,21 +146,13 @@ async function inHotRanking(id: string, tx: Tx): Promise<boolean> {
   const [p] = await tx<{ story_id: number | null }[]>`SELECT story_id FROM publications WHERE article_id = ${id}`;
   return !!p?.story_id && ranking.entries.some((e) => e.storyId === Number(p.story_id));
 }
-
 const STALE = "这条内容的人工设置已被修改，请刷新后再操作";
-
 async function overrideRow(id: string, tx: Tx) {
-  // Use the same first lock as publication and automatic processing, including the first correction.
   const [article] = await tx`SELECT id FROM articles WHERE id = ${id} FOR UPDATE`;
   if (!article) throw Object.assign(new Error("内容不存在"), { statusCode: 400 });
   const [o] = await tx<{ fields: Record<string, unknown>; visibility: string | null; version: number }[]>`SELECT fields, visibility, version FROM editorial_overrides WHERE article_id = ${id}`;
   return o ?? { fields: {}, visibility: null, version: 0 };
 }
-
-/**
- * Public / summary-only / withdrawn. Applies to the site, API, RSS, MCP, the sync ledger and the
- * search index through the one publication projection; ETags change with the content.
- */
 export async function setVisibility(id: string, input: { visibility: "public" | "summary-only" | "withdrawn"; reason: string; version: number }, actor: string) {
   z.object({ visibility: z.enum(["public", "summary-only", "withdrawn"]), reason: z.string().trim().min(1), version: z.number().int().nonnegative() }).parse(input);
   const { hot, published } = await sql.begin(async (tx) => {
@@ -196,12 +173,9 @@ export async function setVisibility(id: string, input: { visibility: "public" | 
     await audit(actor, "content.visibility", `content:${id}`, input.reason, { visibility: before.visibility }, { visibility: input.visibility }, { db: tx });
     return { hot, published };
   });
-  // Ranking reads committed publications; until this completes, its public reader checks live scope.
   if (hot) await computeHotRanking();
   return published;
 }
-
-/** Marks a detail page for search indexing (sitemap, IndexNow, robots) or removes the mark. */
 export async function setSeoIndexed(id: string, input: { indexed: boolean; reason: string }, actor: string) {
   z.object({ indexed: z.boolean(), reason: z.string().trim().min(1) }).parse(input);
   return sql.begin(async (tx) => {
@@ -213,21 +187,10 @@ export async function setSeoIndexed(id: string, input: { indexed: boolean; reaso
     return published;
   });
 }
-
 const FieldsSchema = z
-  .object({
-    title: z.string().min(1).max(300),
-    summary: z.string().max(2000),
-    reason: z.string().max(1000),
-    category: z.enum(CATEGORY_KEYS as unknown as [string, ...string[]]),
-    tags: z.array(z.string().max(60)).max(20),
-    selected: z.boolean(),
-    silent: z.boolean(),
-  })
+  .object({ title: z.string().min(1).max(300), summary: z.string().max(2000), reason: z.string().max(1000), category: z.enum(CATEGORY_KEYS as unknown as [string, ...string[]]), tags: z.array(z.string().max(60)).max(20), selected: z.boolean(), silent: z.boolean(), })
   .partial()
   .strict();
-
-/** Manual corrections win over model output; `clear` removes a correction. */
 export async function overrideFields(id: string, input: { fields: unknown; clear?: string[]; reason: string; version: number }, actor: string) {
   z.object({ reason: z.string().trim().min(1), version: z.number().int().nonnegative(), clear: z.array(z.string()).optional() }).parse(input);
   const fields = FieldsSchema.parse(input.fields ?? {});
@@ -254,18 +217,12 @@ export async function overrideFields(id: string, input: { fields: unknown; clear
   });
   return published;
 }
-
-/**
- * Re-runs a pipeline step for the current revision. Re-evaluation is a new paid model call bound to
- * the request id, so submitting the same request twice neither enqueues nor pays twice.
- */
 export async function rerun(id: string, step: "extract" | "analyze" | "group", requestId: string, actor: string) {
   z.enum(["extract", "analyze", "group"]).parse(step);
   z.string().regex(/^[\w-]{8,80}$/, "a stable request id is required").parse(requestId);
   return sql.begin(async (tx) => {
     const [a] = await tx`SELECT id FROM articles WHERE id = ${id} FOR UPDATE`;
     if (!a) return null;
-    // Queue singleton keys expire when a job completes. The committed command remains in the audit.
     const [prior] = await tx<{ after: { jobId: string | null } }[]>`
       SELECT after FROM audit_log WHERE subject = ${`content:${id}`} AND action = ${`content.rerun.${step}`}
         AND actor = ${actor} AND request_id = ${requestId} ORDER BY id DESC LIMIT 1`;
@@ -280,4 +237,4 @@ export async function rerun(id: string, step: "extract" | "analyze" | "group", r
     await audit(actor, `content.rerun.${step}`, `content:${id}`, null, null, { jobId, requestId }, { requestId, db: tx });
     return { jobId };
   });
-}
+}

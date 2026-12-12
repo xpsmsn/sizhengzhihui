@@ -1,18 +1,16 @@
 // AI生成
-// Recall must keep the same evidence through a query-plan change: discovery defines the window,
-// live stories and membership roles define eligibility, and the latest analysis (revision, then id)
-// excludes composites even before publication catches up. Shared reports retain every fact.
+// Recall keeps window, live-story, membership and latest-analysis evidence.
 import { tag } from "./setup.ts";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { after, test } from "node:test";
-import { closeDb, sql } from "@aihot/backend/db";
+import { after, describe, test } from "node:test";
+import { closeDb as closeDbReal, sql } from "@aihot/backend/db";
 import { recallFacts } from "@aihot/backend/events/recall";
-
-const T = `recall-${tag()}`;
-const title = `${T}模型发布全新版本详细说明`;
-after(closeDb);
-
+const closeDb = async (): Promise<void> => {}; // the shared pool closes once at the end of this file
+// Recall must keep the same evidence through a query-plan change: discovery defines the window,
+// live stories and membership roles define eligibility, and the latest analysis (revision, then id)
+describe("recall-pool", async () => {
+const T = `recall-${tag()}`; const title = `${T}模型发布全新版本详细说明`; after(closeDb);
 test("recall preserves window, live-story, membership and latest-analysis evidence", async () => {
   await sql`INSERT INTO sources (id, name, kind, tier, participation_mode)
     VALUES (${T}, 'Recall fixture', 'rss', 'T1', 'editorial')`;
@@ -49,11 +47,11 @@ test("recall preserves window, live-story, membership and latest-analysis eviden
     if (scenario === "shared") {
       const [second] = await sql<{ id: number }[]>`INSERT INTO facts (public_id, story_id, title)
         VALUES (${`${T}-shared-fact`}, ${live!.id}, ${title}) RETURNING id`;
-      await sql`INSERT INTO fact_articles (fact_id, article_id, role) VALUES (${second!.id}, ${id}, 'primary')`;
-      expected.push(second!.id);
+      await sql`INSERT INTO fact_articles (fact_id, article_id, role) VALUES (${second!.id}, ${id}, 'primary')`; expected.push(second!.id);
     }
   }
-  const recalled = await recallFacts(`${T}-query`, title, 0, 1000);
-  assert.deepEqual(recalled.map(r => r.factId).sort((a, b) => a - b), expected.sort((a, b) => a - b));
+  const recalled = await recallFacts(`${T}-query`, title, 0, 1000); assert.deepEqual(recalled.map(r => r.factId).sort((a, b) => a - b), expected.sort((a, b) => a - b));
   assert.ok(recalled.every(r => r.score === 1 && r.storyId === live!.id && r.factTitle === title));
 });
+});
+after(async () => { const queue = await import("@aihot/backend/jobs/queue"); const db = await import("@aihot/backend/db"); await queue.stopBoss(); await db.closeDb(); });

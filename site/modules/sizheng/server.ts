@@ -9,35 +9,17 @@ import { SITE } from "@aihot/site";
 import { config } from "@aihot/backend/config";
 import { listInsights, listInsightsByTag, insightDetail } from "@aihot/backend/reports/insights";
 import { listTopicSummaries, loadTopicPage } from "@aihot/backend/publication/topics";
-
 const BASE = new URL(config.siteUrl);
-
 const link = (path: string) => `${BASE.origin}${path}`;
-
-/** 政策解读条目 → Agent 可读的一行 Markdown。 */
 function insightLine(i: { articleId: string; title: string; sourceName: string; score: number; tldr: string; tags: string[]; generatedAt: string }): string {
   const tags = i.tags.length ? `（标签：${i.tags.join("、")}）` : "";
-  return `- [${i.title}](${link(`/daily/${i.articleId}`)}) — ${i.sourceName} · 评分 ${i.score} · ${i.tldr}${tags}`;
+  return `- [${i.title}](${link(`/insights/${i.articleId}`)}) — ${i.sourceName} · 评分 ${i.score} · ${i.tldr}${tags}`;
 }
-
-const INSIGHTS_INPUT = z.strictObject({
-  tag: z.string().min(1).max(24).optional().describe("Optional tag to filter insights (e.g. 辅导员, 就业). Omit for all."),
-  limit: z.number().int().min(1).max(30).default(10).describe("Maximum number of insights, from 1 to 30."),
-});
-
-const INSIGHT_INPUT = z.strictObject({
-  article_id: z.string().min(1).max(128).describe("The insight's article ID (publicId), from get_insights items. Never guess it."),
-});
-
+const INSIGHTS_INPUT = z.strictObject({ tag: z.string().min(1).max(24).optional().describe("Optional tag to filter insights (e.g. 辅导员, 就业). Omit for all."), limit: z.number().int().min(1).max(30).default(10).describe("Maximum number of insights, from 1 to 30."), });
+const INSIGHT_INPUT = z.strictObject({ article_id: z.string().min(1).max(128).describe("The insight's article ID (publicId), from get_insights items. Never guess it."), });
 const TOPICS_INPUT = z.strictObject({});
-
-const TOPIC_INPUT = z.strictObject({
-  slug: z.string().min(1).max(64).describe("Topic slug from list_topics (e.g. fudaoyuan, support-education). Never guess it."),
-  page: z.number().int().min(1).max(50).default(1).describe("Page number of the topic's item list, from 1 to 50."),
-});
-
+const TOPIC_INPUT = z.strictObject({ slug: z.string().min(1).max(64).describe("Topic slug from list_topics (e.g. fudaoyuan, support-education). Never guess it."), page: z.number().int().min(1).max(50).default(1).describe("Page number of the topic's item list, from 1 to 50."), });
 const CACHE = "public, max-age=60";
-
 const module: ServerModule = {
   name: "sizheng",
   agent: {
@@ -48,12 +30,7 @@ const module: ServerModule = {
         ask: "想看近期重要政策与讲话的 AI 解读",
         etagPrefix: "agent-insights",
         cacheControl: CACHE,
-        answer: async () => {
-          const items = await listInsights(10);
-          if (!items.length) return "还没有生成政策解读。";
-          const head = `${SITE.name} 近期的政策解读（每篇含速览、要点、意义与辅导员启示）：\n\n`;
-          return head + items.map(insightLine).join("\n");
-        },
+        answer: async () => { const items = await listInsights(10); if (!items.length) return "还没有生成政策解读。"; const head = `${SITE.name} 近期的政策解读（每篇含速览、要点、意义与辅导员启示）：\n\n`; return head + items.map(insightLine).join("\n"); },
         mcp: {
           tool: "get_insights",
           use: "for AI-written interpretations of major policies and speeches",
@@ -75,11 +52,7 @@ const module: ServerModule = {
         ask: "想读某一条解读的完整八个部分",
         etagPrefix: "agent-insight",
         cacheControl: CACHE,
-        answer: async () => {
-          const items = await listInsights(5);
-          if (!items.length) return "还没有生成政策解读。";
-          return "单篇解读请带 article_id 查询；最近的解读：\n" + items.map((i) => `- ${i.articleId}：${i.title}`).join("\n");
-        },
+        answer: async () => { const items = await listInsights(5); if (!items.length) return "还没有生成政策解读。"; return "单篇解读请带 article_id 查询；最近的解读：\n" + items.map((i) => `- ${i.articleId}：${i.title}`).join("\n"); },
         mcp: {
           tool: "get_insight",
           use: "for one full interpretation by its article ID",
@@ -100,7 +73,7 @@ const module: ServerModule = {
               (d as { implications?: string }).implications ? `**对辅导员意味着什么**：${(d as { implications: string }).implications}` : "",
               (d as { questions?: string[] }).questions?.length ? `**思考与讨论**：\n${(d as { questions: string[] }).questions.map((q) => `- ${q}`).join("\n")}` : "",
               d.tags.length ? `**标签**：${d.tags.join("、")}` : "",
-              `原文：${link(`/daily/${article_id}`)}`,
+              `原文：${link(`/insights/${article_id}`)}`,
             ].filter(Boolean);
             return { text: lines.join("\n\n"), structured: { schemaVersion: 1, insight: d } };
           },
@@ -112,15 +85,7 @@ const module: ServerModule = {
         ask: "想按工作领域（思政主线、学生成长、高校实践、形势热点）浏览",
         etagPrefix: "agent-topics",
         cacheControl: CACHE,
-        answer: async () => {
-          const res = await listTopicSummaries();
-          const head = `${SITE.name} 的主题目录（按组）：\n`;
-          const byGroup = res.groups.map((g) => {
-            const topics = res.topics.filter((t) => t.group === g.key);
-            return `**${g.name}**（${g.blurb}）\n` + topics.map((t) => `- ${t.name}（${t.total} 条，近 30 天 ${t.recent} 条）：${t.definition}`).join("\n");
-          });
-          return head + byGroup.join("\n\n");
-        },
+        answer: async () => { const res = await listTopicSummaries(); const head = `${SITE.name} 的主题目录（按组）：\n`; const byGroup = res.groups.map((g) => { const topics = res.topics.filter((t) => t.group === g.key); return `**${g.name}**（${g.blurb}）\n` + topics.map((t) => `- ${t.name}（${t.total} 条，近 30 天 ${t.recent} 条）：${t.definition}`).join("\n"); }); return head + byGroup.join("\n\n"); },
         mcp: {
           tool: "list_topics",
           use: "for the topic directory by work area",
@@ -141,10 +106,7 @@ const module: ServerModule = {
         ask: "想看某一个主题下的最新条目",
         etagPrefix: "agent-topic",
         cacheControl: CACHE,
-        answer: async () => {
-          const res = await listTopicSummaries();
-          return "单主题请带 slug 查询；可用主题：\n" + res.topics.map((t) => `- ${t.slug}：${t.name}（${t.total} 条）`).join("\n");
-        },
+        answer: async () => { const res = await listTopicSummaries(); return "单主题请带 slug 查询；可用主题：\n" + res.topics.map((t) => `- ${t.slug}：${t.name}（${t.total} 条）`).join("\n"); },
         mcp: {
           tool: "get_topic",
           use: "for one topic's latest items by slug",
@@ -170,5 +132,4 @@ const module: ServerModule = {
     ],
   },
 };
-
-export default module;
+export default module;

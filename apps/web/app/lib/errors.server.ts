@@ -1,5 +1,3 @@
-// AI生成
-// One journal line per server error, retaining stacks and request paths without query strings.
 import { isRouteErrorResponse } from "react-router";
 
 export function logError(error: unknown, context: { msg: string; method?: string; path?: string; status?: number; upstreamRequestId?: string | null }) {
@@ -11,7 +9,6 @@ export function logError(error: unknown, context: { msg: string; method?: string
   } }));
 }
 
-/** Expected route refusals already appear in access logs. An actual server error keeps its stack. */
 export function handleError(error: unknown, { request }: { request: Request }) {
   if (request.signal.aborted) return;
   const routeError = isRouteErrorResponse(error) ? error : null;
