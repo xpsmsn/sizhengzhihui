@@ -32,12 +32,12 @@ export function groupHot(entries: HotEntryView[]): HotLayout {
     const key = keyOf(e.topic);
     const section = byKey.get(key) ?? { no: 0, topic: e.topic, entries: [], count: 0, lead: key === leadKey };
     section.count += 1;
-    if (e.rank !== lead.rank) section.entries.push(e);
+    if (e !== lead) section.entries.push(e);
     byKey.set(key, section);
   }
   const others = [...byKey.values()]
     .filter((s) => !s.lead)
-    .sort((a, b) => Number(a.topic === null) - Number(b.topic === null) || (a.entries[0]?.rank ?? 0) - (b.entries[0]?.rank ?? 0));
+    .sort((a, b) => Number(a.topic == null) - Number(b.topic == null) || (a.entries[0]?.rank ?? 0) - (b.entries[0]?.rank ?? 0));
   const sections = [byKey.get(leadKey)!, ...others];
   sections.forEach((s, i) => { s.no = i + 1; });
   return { lead, sections, topicCount: sections.length };

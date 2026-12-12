@@ -49,7 +49,7 @@ function StoryLink({ e, className = "" }: { e: HotEntryView; className?: string 
 const countLine = (e: HotEntryView) => e.sourceCount + " 个来源 · " + (e.reportCount ?? 1) + " 篇报道";
 function sourceLine(e: HotEntryView): string {
   const names = e.sourceNames.slice(0, 3).join("、");
-  const more = e.sourceNames.length > 3 ? " 等 " + e.sourceNames.length + " 个来源" : names ? "" : e.sourceCount + " 个来源";
+  const more = !names ? e.sourceCount + " 个来源" : e.sourceCount > 3 ? " 等 " + e.sourceCount + " 个来源" : "";
   return names + more + " · " + (e.reportCount ?? 1) + " 篇报道";
 }
 
@@ -78,7 +78,7 @@ function Masthead({ hot, topicCount, reports }: { hot: HotResponse; topicCount: 
         <span className="tracking-[0.5em]">{SITE.subject}</span>
         <span>每 {days} 天更新</span>
       </div>
-      <div className="flex items-end justify-between gap-8 pt-4">
+      <div className="flex flex-col items-start gap-4 pt-4 sm:flex-row sm:items-end sm:justify-between sm:gap-8">
         <div className="min-w-0">
           <h1 data-page-title="" className="font-display text-[46px] font-bold leading-none tracking-[0.08em] text-ink sm:text-[64px] lg:text-[76px]">近期关注</h1>
           <p className="mt-3 text-[12px] tracking-[0.42em] text-ink-4">{REPORTS.imprint}</p>

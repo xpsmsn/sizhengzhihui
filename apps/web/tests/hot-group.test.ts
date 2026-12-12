@@ -64,7 +64,7 @@ test("块内按 rank 升序，编号从 01 起连续", () => {
   assert.deepEqual(l.sections[1]!.entries.map((e) => e.rank), [2, 3]);
 });
 
-test("同名不同主题的条目不会混进同一个块", () => {
+test("不同主题不会混进同一个块", () => {
   const l = groupHot([entry(1, A), entry(2, B), entry(3, A)]);
   assert.deepEqual(l.sections.map((s) => s.topic?.slug), ["a", "b"]);
   assert.deepEqual(l.sections[1]!.entries.map((e) => e.rank), [2]);
