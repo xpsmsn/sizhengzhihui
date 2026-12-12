@@ -371,6 +371,7 @@ export interface TopicSummary extends TopicLink {
   definition: string;
   brand: Brand | null;
   total: number;
+  selectedCount: number;
   recent: number;
   indexable: boolean;
   latest: { title: string; at: string } | null;
@@ -384,7 +385,7 @@ export interface SearchSuggestions {
   hot: Array<{ rank: number; title: string; to: string }>;
 }
 export interface TopicPage {
-  topic: TopicSummary & { groupName: string;  poolTotal: number };
+  topic: TopicSummary & { groupName: string };
   modules: Record<string, unknown>;
   items: FeedItemSummary[];
   page: number;

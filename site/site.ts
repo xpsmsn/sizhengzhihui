@@ -64,7 +64,7 @@ export const ABOUT = {
 } as const;
 export const ADMIN = { feedbackNote: null as string | null, banNote: null as string | null, budgetNote: null as string | null, };
 export const AGENT = { search: { scope: "按政策、高校、人物或话题搜最近 7 天", ask: "最近有哪些思政政策与名校案例？" }, };
-export const REPORTS = { imprint: SITE.name.toUpperCase(), motto: SITE.subject as string, descriptions: { weekly: subjectAfter("每周", "综合回顾"), monthly: subjectAfter("每月", "盘点"), }, entry: { measure: "件", noun: "大事" }, metricUnits: { sourcesCount: "个来源", firstPartyEvents: "件一手发布", selectedCount: "条精选", reportsCovered: "天" }, shareUnit: "件大事", };
+export const REPORTS = { imprint: SITE.name.toUpperCase(), motto: SITE.subject as string, descriptions: { weekly: subjectAfter("每周", "综合回顾"), monthly: subjectAfter("每月", "盘点"), }, entry: { measure: "件", noun: "大事" }, metricUnits: { sourcesCount: "个来源", firstPartyEvents: "件一手发布", selectedCount: "条精选", topicCount: "条动态", reportsCovered: "天" }, shareUnit: "件大事", };
 export const ALERTS = { quietMinutes: 360, usualFlow: null as string | null, workerLogs: "看 worker 的日志（docker compose logs worker）", modelStops: {} as Record<string, string>, };
 export const SOURCE_DEFAULTS = { siteFulltext: false, };
 export const COMMUNITY_FEEDS: { dev: string[]; hn: string[] } = { dev: [], hn: [], };

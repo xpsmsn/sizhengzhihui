@@ -14,9 +14,9 @@ import path from "node:path";
 import { REPO_ROOT } from "../config.ts";
 import { sql } from "../db.ts";
 import { ENTITIES } from "../editorial/writing.ts";
-import { cached, type Cached } from "../lib/cache.ts";
+import { cached } from "../lib/cache.ts";
 import { serverModules } from "../modules.ts";
-import { ITEM_COLUMNS, ITEM_FROM, toFeedItemSummary, type ItemRow } from "./items.ts";
+import { ITEM_COLUMNS, ITEM_FROM, seatHolders, toFeedItemSummary, type ItemRow } from "./items.ts";
 import { evidenceCondition, listedCondition, ownFactEvidenceCondition, seatedCondition, selectedCondition, storyReportCondition } from "./scope.ts";
 export interface Topic {
   slug: string;
@@ -75,6 +75,7 @@ export interface TopicMember {
   at: Date;
   released: Date;
   title: string;
+  selected: boolean;
   topics: string[];
   originalTitle: string | null;
   category: CategoryKey | null;
@@ -95,6 +96,7 @@ interface SeatRow {
   at: Date;
   released: Date;
   title: string;
+  selected: boolean;
   original_title: string | null;
   published_at: Date | null;
   fact_published_at: Date | null;
@@ -118,7 +120,7 @@ interface TopicIndex {
 async function readSeats(now: Date, ids?: string[], topics: Topic[] = TOPICS): Promise<TopicMember[]> {
   const rows = await sql<SeatRow[]>`
     WITH seats AS (
-      SELECT p.article_id AS id, p.timeline_at AS at, p.visible_after AS released, p.title, p.score, (s.tier = 'T1') AS first_party,
+      SELECT p.article_id AS id, p.timeline_at AS at, p.visible_after AS released, p.title, p.score, p.selected, (s.tier = 'T1') AS first_party,
         p.category, p.original_title, p.published_at, p.tags, p.fact_id,
         f.subject AS fact_subject, f.action AS fact_action, f.occurred_at AS fact_occurred_at, a.output->>'scope' AS scope,
         st.public_id::text AS story, ${topicMembership(topics)} AS topics
@@ -126,7 +128,7 @@ async function readSeats(now: Date, ids?: string[], topics: Topic[] = TOPICS): P
       LEFT JOIN facts f ON f.id = p.fact_id
       LEFT JOIN analyses a ON a.id = p.analysis_id
       LEFT JOIN stories st ON st.id = p.story_id AND st.merged_into IS NULL
-      WHERE ${seatedCondition(now)}
+      WHERE ${listedCondition(now)}
         ${ids ? sql`AND p.article_id = ANY(${[...new Set(ids)]}::text[])` : sql``}
     ), dates AS (
       SELECT p.fact_id, min(coalesce(p.published_at, p.timeline_at)) AS fact_published_at
@@ -136,7 +138,7 @@ async function readSeats(now: Date, ids?: string[], topics: Topic[] = TOPICS): P
     )
     SELECT seats.*, dates.fact_published_at FROM seats LEFT JOIN dates ON dates.fact_id = seats.fact_id
     ORDER BY seats.at DESC, seats.id DESC`;
-  return rows.map((r) => ({ id: r.id, at: r.at, released: r.released, title: r.title, topics: r.topics, score: r.score, firstParty: r.first_party, category: r.category, factId: r.fact_id, story: r.story, originalTitle: r.original_title, publishedAt: r.published_at, factPublishedAt: r.fact_published_at, tags: r.tags, factSubject: r.fact_subject, factAction: r.fact_action, factOccurredAt: r.fact_occurred_at, scope: r.scope, }));
+  return rows.map((r) => ({ id: r.id, at: r.at, released: r.released, title: r.title, selected: r.selected, topics: r.topics, score: r.score, firstParty: r.first_party, category: r.category, factId: r.fact_id, story: r.story, originalTitle: r.original_title, publishedAt: r.published_at, factPublishedAt: r.fact_published_at, tags: r.tags, factSubject: r.fact_subject, factAction: r.fact_action, factOccurredAt: r.fact_occurred_at, scope: r.scope, }));
 }
 async function readIndex(now: Date): Promise<TopicIndex> {
   const members = (await readSeats(now)).filter((seat) => seat.topics.length > 0);
@@ -169,8 +171,9 @@ async function currentSeats(ids: string[], now: Date, topics: Topic[] = TOPICS):
 }
 function summarize(t: Topic, seats: TopicMember[], now: Date, brands: Map<string, Brand>, live: Map<string, TopicMember>): TopicSummary {
   const recent = recentCount(seats, now);
+  const selectedCount = seats.filter((s) => s.selected).length;
   const latest = seats.slice(0, LATEST_CANDIDATES).map((s) => live.get(s.id)).find((s) => s?.topics.includes(t.slug));
-  return { slug: t.slug, name: t.name, group: t.group, definition: t.definition, brand: brands.get(t.slug) ?? null, total: seats.length, recent, indexable: isIndexable(seats.length, recent), latest: latest ? { title: latest.title, at: latest.at.toISOString() } : null, };
+  return { slug: t.slug, name: t.name, group: t.group, definition: t.definition, brand: brands.get(t.slug) ?? null, total: seats.length, selectedCount, recent, indexable: isIndexable(seats.length, recent), latest: latest ? { title: latest.title, at: latest.at.toISOString() } : null, };
 }
 export async function listTopicSummaries(): Promise<TopicsResponse> {
   const [index, brands] = await Promise.all([topicIndex(), companyBrands()]);
@@ -187,14 +190,6 @@ export async function topicPageCounts(now?: Date): Promise<TopicCount[]> {
   const index = await topicIndex(now);
   return TOPICS.map((t) => { const seats = index.bySlug.get(t.slug)!; return { slug: t.slug, pages: Math.max(1, Math.ceil(seats.length / TOPIC_PAGE_SIZE)), indexable: isIndexable(seats.length, recentCount(seats, index.at)), changedAt: seats.reduce<Date | null>((m, s) => (!m || s.released > m ? s.released : m), null), }; });
 }
-const poolCounts = new Map<string, Cached<number>>();
-function poolTotal(t: Topic, now?: Date): Promise<number> {
-  const read = async (at: Date) => (await sql<{ n: number }[]>`SELECT count(*)::int AS n FROM publications p WHERE ${listedCondition(at)} AND ${inTopic(t)}`)[0]?.n ?? 0;
-  if (now) return read(now);
-  let count = poolCounts.get(t.slug);
-  if (!count) poolCounts.set(t.slug, (count = cached(() => read(new Date()), { freshMs: 60_000, maxStaleMs: 60_000 })));
-  return count.get();
-}
 export async function loadTopicPage(slug: string, page: number, now?: Date): Promise<TopicPage | null> {
   const topic = findTopic(slug);
   if (!topic || !Number.isInteger(page) || page < 1) return null;
@@ -207,17 +202,22 @@ export async function loadTopicPage(slug: string, page: number, now?: Date): Pro
   const recheck = seats.slice(0, LATEST_CANDIDATES).map((s) => s.id);
   const parts = serverModules().flatMap((m) => { const part = m.topics?.page?.read({ topic, page, members: seats, index: index.modules.get(m.name), now: at }); return part ? [{ name: m.name, ...part }] : []; });
   for (const part of parts) recheck.push(...part.recheck);
-  const [rows, pool, brands, live] = await Promise.all([
+  const [rows, brands, live] = await Promise.all([
     ids.length
-      ? sql<ItemRow[]>`SELECT ${ITEM_COLUMNS} ${ITEM_FROM} WHERE p.article_id = ANY(${ids}::text[]) AND ${seatedCondition(at)} AND ${inTopic(topic)}
+      ? sql<ItemRow[]>`SELECT ${ITEM_COLUMNS} ${ITEM_FROM} WHERE p.article_id = ANY(${ids}::text[]) AND ${listedCondition(at)} AND ${inTopic(topic)}
           ORDER BY p.timeline_at DESC, p.article_id DESC`
       : [],
-    poolTotal(topic, now),
     companyBrands(),
     currentSeats(recheck, at, [topic]),
   ]);
+  const holders = await seatHolders(rows, at);
   const groupName = TOPIC_GROUPS.find((g) => g.key === topic.group)?.name ?? "";
-  return { topic: { ...summarize(topic, seats, index.at, brands, live), groupName, poolTotal: pool }, modules: Object.fromEntries(parts.map((part) => [part.name, part.part(live)])), items: rows.map(toFeedItemSummary), page, pageCount, pageSize: TOPIC_PAGE_SIZE, };
+  return {
+    topic: { ...summarize(topic, seats, index.at, brands, live), groupName },
+    modules: Object.fromEntries(parts.map((part) => [part.name, part.part(live)])),
+    items: rows.map((r) => (holders.has(r.id) ? { ...toFeedItemSummary(r), reason: null, sameEvent: holders.get(r.id)! } : toFeedItemSummary(r))),
+    page, pageCount, pageSize: TOPIC_PAGE_SIZE,
+  };
 }
 const STORY_TOPICS = 6;
 export async function topicsOfStory(storyId: number, now = new Date()): Promise<TopicLink[]> {
@@ -231,4 +231,4 @@ export async function topicsOfStory(storyId: number, now = new Date()): Promise<
   for (const r of rows) for (const slug of r.topics) reports.set(slug, (reports.get(slug) ?? 0) + 1);
   const slugs = [...reports].sort(([a, x], [b, y]) => y - x || position(a) - position(b)).map(([slug]) => slug);
   return topicLinks(slugs.slice(0, STORY_TOPICS));
-}
+}

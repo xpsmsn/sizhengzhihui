@@ -110,7 +110,7 @@ const module: ServerModule = {
         mcp: {
           tool: "get_topic",
           use: "for one topic's latest items by slug",
-          description: `Get one ${SITE.name} topic's item list by slug from list_topics (e.g. sanquan-education for 三全育人, career-employment for 就业与生涯): paginated editorial picks under that topic, newest first.`,
+          description: `Get one ${SITE.name} topic's item list by slug from list_topics (e.g. sanquan-education for 三全育人, career-employment for 就业与生涯): paginated public items under that topic, newest first.`,
           input: TOPIC_INPUT,
           run: async (args) => {
             const { slug, page } = args as { slug: string; page?: number };
@@ -121,7 +121,7 @@ const module: ServerModule = {
             const text = [
               `# ${t.name}（${t.groupName}）`,
               t.definition,
-              `精选 ${t.total} 条（近 30 天 ${t.recent} 条），第 ${loaded.page}/${loaded.pageCount} 页：`,
+              `共 ${t.total} 条动态（其中精选 ${t.selectedCount} 条，近 30 天 ${t.recent} 条），第 ${loaded.page}/${loaded.pageCount} 页：`,
               ...items,
               `页面：${link(`/topics/${slug}`)}`,
             ].join("\n");

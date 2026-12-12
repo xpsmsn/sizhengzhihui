@@ -29,7 +29,7 @@ export function meta({ loaderData }: Route.MetaArgs) {
   const base = siteUrl();
   return pageMeta({
     title: SITE.topicsTitle,
-    description: `按${by}${subjectAfter("追踪", "最新动态")}：${named ? `${named}等 ` : ""}${topics.length} 个主题，浏览最新精选与重要进展，持续更新。`,
+    description: `按${by}${subjectAfter("追踪", "最新动态")}：${named ? `${named}等 ` : ""}${topics.length} 个主题，浏览最新动态与重要进展，持续更新。`,
     path: "/topics",
     image: "/og/pages/topics.png",
     jsonLd: [
@@ -65,7 +65,7 @@ function TopicCard({ t }: { t: TopicSummary }) {
           )}{t.name}</span><span className="mt-0.5 line-clamp-1 text-[12.5px] leading-[1.6] text-ink-4 lg:mt-1.5 lg:line-clamp-2 lg:flex-1 lg:text-[13px] lg:leading-[1.65] lg:text-ink-2">{t.latest?.title ?? t.definition}</span><span className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[12px] text-ink-4 lg:mt-3 lg:justify-between">{t.latest && <time dateTime={t.latest.at} suppressHydrationWarning>{relativeTime(t.latest.at)}</time>}<span>{t.recent > 0 ? (
               <>近 30 天 <span className="num font-semibold text-ink-3">{t.recent}</span> 条</>
             ) : (
-              "近 30 天暂无新精选"
+              "近 30 天暂无新动态"
             )}</span></span></span><IconChevronRight size={16} className="shrink-0 text-ink-4 lg:hidden" /></IntentLink>
   );
 }
@@ -73,7 +73,7 @@ function TopicCard({ t }: { t: TopicSummary }) {
 export default function TopicsPage() {
   const { groups, topics } = useLoaderData<typeof loader>();
   return (
-    <div className="pb-10"><PhoneBar back={{ to: "/more", label: "我的" }} title="主题" /><header className="pb-2 pt-3 lg:pt-1"><h1 data-page-title="" className="text-[24px] font-semibold leading-[1.3] text-ink">{subjectAfter("按主题看")}</h1><p className="mt-1.5 text-[13px] leading-relaxed text-ink-3">{`按${groups.map((g) => g.name).join("、")}浏览 `}<span className="num">{topics.length}</span> 个主题，追踪最新精选与重要进展。</p></header>{groups.map((g) => (
+    <div className="pb-10"><PhoneBar back={{ to: "/more", label: "我的" }} title="主题" /><header className="pb-2 pt-3 lg:pt-1"><h1 data-page-title="" className="text-[24px] font-semibold leading-[1.3] text-ink">{subjectAfter("按主题看")}</h1><p className="mt-1.5 text-[13px] leading-relaxed text-ink-3">{`按${groups.map((g) => g.name).join("、")}浏览 `}<span className="num">{topics.length}</span> 个主题，追踪最新动态与重要进展。</p></header>{groups.map((g) => (
         <section key={g.key} aria-labelledby={`topics-${g.key}`} className="pt-8"><div className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5"><h2 id={`topics-${g.key}`} className="text-[15px] font-bold text-ink">{g.name}</h2><p className="text-[12px] text-ink-4">{g.blurb}</p></div><ul className="mt-3 divide-y divide-line-soft overflow-hidden rounded-card border border-line bg-surface lg:mt-3.5 lg:grid lg:grid-cols-3 lg:gap-3 lg:divide-y-0 lg:overflow-visible lg:rounded-none lg:border-0 lg:bg-transparent xl:grid-cols-4">{topics
               .filter((t) => t.group === g.key)
               .map((t) => (
