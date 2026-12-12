@@ -125,6 +125,10 @@ export interface FocusSeat {
   mentioned_story_ids: number[];
   source_names: string[];
   report_ids: string[];
+  body_fingerprint: string | null;
+  body_minhash: number[] | null;
+  fingerprint_kind: string | null;
+  body_length: number;
 }
 export async function recentFocusRank(storyPublicId: string, now: Date): Promise<number | null> {
   const rows = await recentFocusRows(now, RECENT_FOCUS_RANK_LIMIT);
@@ -138,9 +142,12 @@ export async function recentFocusRows(now: Date, limit: number): Promise<RecentF
       SELECT DISTINCT ON (coalesce(p.story_id::text, p.fact_id::text, p.article_id))
              p.article_id, p.title, p.summary, p.score, p.story_id, p.fact_id, p.url,
              s.name AS source_name, p.timeline_at,
-             st.public_id::text AS story_public_id
+             st.public_id::text AS story_public_id,
+             a.body_fingerprint, a.body_minhash, a.fingerprint_kind,
+             length(coalesce(a.body_text, '')) AS body_length
       FROM publications p
       JOIN sources s ON s.id = p.source_id
+      JOIN articles a ON a.id = p.article_id
       LEFT JOIN stories st ON st.id = p.story_id AND st.merged_into IS NULL
       WHERE ${selectedCondition(now)}
         AND p.timeline_at >= ${since}
@@ -152,7 +159,8 @@ export async function recentFocusRows(now: Date, limit: number): Promise<RecentF
            coalesce(ms.story_ids, ARRAY[]::int[]) AS mentioned_story_ids,
            COALESCE(ss.names, ARRAY[o.source_name]) AS source_names,
            CASE WHEN o.fact_id IS NULL THEN ARRAY[o.article_id]
-                ELSE coalesce(ss.report_ids, ARRAY[o.article_id]) END AS report_ids
+                ELSE coalesce(ss.report_ids, ARRAY[o.article_id]) END AS report_ids,
+           o.body_fingerprint, o.body_minhash, o.fingerprint_kind, o.body_length
     FROM one_per_event o
     LEFT JOIN LATERAL (
       SELECT array_agg(DISTINCT f2.story_id)::int[] AS story_ids
@@ -179,28 +187,24 @@ function seatKeys(s: FocusSeat): { own: string[]; links: string[] } {
   const files = documentKeys(s.title).map((k) => `file:${k}`);
   return { own, links: [...new Set([...mentions, ...files])].filter((k) => !own.includes(k)) };
 }
-function normTitle(title: string): string {
-  return title.replace(/[\s《》「」“”‘’·、，。：:；;！!？?（）()【】[\]—–-]/g, "");
-}
-const titleDigits = (title: string) => (title.match(/\d+/g) ?? []).join(",");
-const PROVINCES = ["北京", "天津", "河北", "山西", "内蒙古", "辽宁", "吉林", "黑龙江", "上海", "江苏", "浙江", "安徽", "福建", "江西", "山东", "河南", "湖北", "湖南", "广东", "广西", "海南", "重庆", "四川", "贵州", "云南", "西藏", "陕西", "甘肃", "青海", "宁夏", "新疆", "香港", "澳门", "台湾"];
-const titleProvinces = (title: string) => PROVINCES.filter((p) => title.includes(p)).join(",");
-function bigrams(s: string): Set<string> {
-  const set = new Set<string>();
-  for (let i = 0; i < s.length - 1; i++) set.add(s.slice(i, i + 2));
-  return set;
-}
-function nearDuplicate(a: FocusSeat, b: FocusSeat): boolean {
-  const na = normTitle(a.title);
-  const nb = normTitle(b.title);
-  if (na.length < 12 || nb.length < 12) return false;
-  if (titleDigits(a.title) !== titleDigits(b.title)) return false;
-  if (titleProvinces(a.title) !== titleProvinces(b.title)) return false;
-  if (na.slice(0, 4) !== nb.slice(0, 4)) return false;
-  const [ga, gb] = [bigrams(na), bigrams(nb)];
-  let shared = 0;
-  for (const g of ga) if (gb.has(g)) shared++;
-  return 2 * shared / (ga.size + gb.size) >= 0.85;
+/** 正文相似度达到这个值才确定性自动合并；更低的灰色判断留给写路径的模型复核。 */
+const AUTO_SIMILARITY = 0.9;
+/** 自动合并的正文长度比区间，防止长短文本因套话相同被误并。 */
+const AUTO_LENGTH_MIN = 0.8;
+const AUTO_LENGTH_MAX = 1.25;
+/**
+ * 基于正文指纹判断两个席位是否为同一事件的确定性合并：
+ * 归一化正文哈希相同（精确同文），或正文 MinHash 高相似且长度接近（近似同文）。
+ * 弱证据（无正文）不做近似自动合并，避免标题摘要碰巧相似导致误并。
+ */
+function fingerprintMatch(a: FocusSeat, b: FocusSeat): boolean {
+  if (a.body_fingerprint && a.body_fingerprint === b.body_fingerprint) return true;
+  if (!a.body_minhash || !b.body_minhash) return false;
+  if (a.fingerprint_kind !== "body" || b.fingerprint_kind !== "body") return false;
+  if (!a.body_length || !b.body_length) return false;
+  const ratio = Math.min(a.body_length, b.body_length) / Math.max(a.body_length, b.body_length);
+  if (ratio < AUTO_LENGTH_MIN || ratio > AUTO_LENGTH_MAX) return false;
+  return minhashSimilarity(a.body_minhash, b.body_minhash) >= AUTO_SIMILARITY;
 }
 export function mergeFocusSeats(seats: FocusSeat[]): RecentFocusRow[] {
   const ordered = [...seats].sort(
@@ -215,7 +219,7 @@ export function mergeFocusSeats(seats: FocusSeat[]): RecentFocusRow[] {
     const weak = links.length === 1 ? links : [];
     const lookups = [...own, ...weak];
     const gid = lookups.map((k) => groupOfKey.get(k)).find((v) => v !== undefined);
-    const twin = gid ?? groups.findIndex((g) => nearDuplicate(seat, g[0]!));
+    const twin = gid ?? groups.findIndex((g) => fingerprintMatch(seat, g[0]!));
     const idx = twin >= 0 ? twin : groups.length;
     if (idx === groups.length) groups.push([]);
     groups[idx]!.push(seat);
@@ -272,3 +276,4 @@ import { proxiedImage, proxiedImageSet } from "../media/imgproxy.ts";
 import { evidenceCondition, listedCondition, publicSourceName, selectedCondition } from "./scope.ts";
 import { storyTexts } from "./stories.ts";
 import { documentKeys } from "../lib/text.ts";
+import { minhashSimilarity } from "../lib/fingerprint.ts";

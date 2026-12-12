@@ -119,6 +119,11 @@ export function isVideoPageUrl(input: string): boolean {
 // (publication/recent-focus.ts) to seat one event once.
 const DOCUMENT_RE = /[《「]\s*([^》」]{2,80}?)\s*[》」]/g;
 const DOC_NO_RE = /[\u4e00-\u9fa5]{1,12}[〔\[（(]\s*\d{4}\s*[〕\]）)]\s*\d{1,4}\s*号/g;
+/** 刊物与报纸名称：出现在《》里但不是文件，不能作为文件键。 */
+const DOCUMENT_KEY_STOPWORDS = new Set([
+  "求是", "人民日报", "新华社", "光明日报", "经济日报", "中国教育报",
+  "法治日报", "解放军报", "中国青年报", "新华每日电讯",
+]);
 export function normalizeDocumentKey(raw: string): string {
   return raw.replace(/[\s"“”'‘’·、,，。]/g, "");
 }
@@ -128,7 +133,7 @@ export function documentKeys(...texts: Array<string | null | undefined>): string
     if (!text) continue;
     for (const m of text.matchAll(DOCUMENT_RE)) {
       const key = normalizeDocumentKey(m[1]);
-      if (key.length >= 2) keys.add(key);
+      if (key.length >= 2 && !DOCUMENT_KEY_STOPWORDS.has(key)) keys.add(key);
     }
     for (const m of text.matchAll(DOC_NO_RE)) {
       const key = normalizeDocumentKey(m[0]);

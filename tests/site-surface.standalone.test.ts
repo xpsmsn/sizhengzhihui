@@ -6,6 +6,7 @@ import { type InjectOptions } from "fastify";
 import { buildApp } from "../apps/api/src/app.ts";
 import { isOverdue, NEVER_RAN_MS, OVERDUE_LATE_MS, overdueSources, type SourceScheduleRow } from "../packages/backend/src/sources/schedules.ts";
 import { documentKeys } from "../packages/backend/src/lib/text.ts";
+import { computeFingerprint, minhashSimilarity } from "../packages/backend/src/lib/fingerprint.ts";
 import { mergeFocusSeats, type FocusSeat } from "../packages/backend/src/publication/hot.ts";
 // Rejected public methods have one protocol response, even when their body cannot be parsed.
 // Failure modes: body parsing masks 405, CORS is missing on the error, and TRACE falls into 404.
@@ -46,7 +47,7 @@ describe("recent-focus-merge", async () => {
 const at = (iso: string) => new Date(iso);
 function seat(over: Partial<FocusSeat>): FocusSeat {
   const base: FocusSeat = {
-    article_id: "a", title: "", summary: null, score: 50, source_name: "某来源", url: "https://e", timeline_at: at("2026-12-05T00:00:00Z"), story_id: null, story_public_id: null, fact_id: null, mentioned_story_ids: [], source_names: ["某来源"], report_ids: [], };
+    article_id: "a", title: "", summary: null, score: 50, source_name: "某来源", url: "https://e", timeline_at: at("2026-12-05T00:00:00Z"), story_id: null, story_public_id: null, fact_id: null, mentioned_story_ids: [], source_names: ["某来源"], report_ids: [], body_fingerprint: null, body_minhash: null, fingerprint_kind: null, body_length: 0, };
   const s = { ...base, ...over }; if (!over.report_ids) s.report_ids = [`rep-${s.article_id}`]; return s;
 }
 test("documentKeys reads file names and document numbers, ignoring spacing", () => { assert.deepEqual( documentKeys("中办、国办印发《 关于深入推进基础教育高质量发展的意见 》", "教就业〔2026〕4号发布"), ["关于深入推进基础教育高质量发展的意见", "教就业〔2026〕4号"], ); });
@@ -76,13 +77,65 @@ test("report_count counts distinct articles across the merged seats", () => {
   const rows = mergeFocusSeats([ seat({ article_id: "sa", title: "《文件丙》印发", score: 90, story_id: 5, story_public_id: "s5", fact_id: 51, report_ids: ["x", "y"] }), seat({ article_id: "sb", title: "《文件丙》印发综述", score: 80, story_id: null, fact_id: 51, report_ids: ["y", "z"] }), ]);
   assert.equal(rows.length, 1); assert.equal(rows[0]!.report_count, 3, "shared article y counts once");
 });
-test("near-duplicate titles without a document key merge; province and year editions never do", () => {
-  const merged = mergeFocusSeats([ seat({ article_id: "ra", title: "人力资源社会保障部办公厅、教育部办公厅联合印发通知加强高校毕业生求职安全教育", score: 70 }), seat({ article_id: "rb", title: "人力资源社会保障部、教育部联合印发通知加强高校毕业生求职安全教育", score: 68 }), ]); assert.equal(merged.length, 1);
+// 构造可控的 MinHash：前 shared 位与基准相同，其余位按 seed 错开，精确决定相似度。
+function mockMinhash(shared: number, seed: number): number[] {
+  return Array.from({ length: 128 }, (_, i) => (i < shared ? 1000 : seed + i));
+}
+const similarity = (a: number[], b: number[]) => a.filter((v, i) => v === b[i]).length / 128;
+test("same body with different titles merges by exact fingerprint", () => {
+  const body = "思想政治工作是学校各项工作的生命线，各级党委要把思想政治工作紧紧抓在手上，".repeat(10);
+  const fpA = computeFingerprint({ bodyText: body, title: "标题甲" });
+  const fpB = computeFingerprint({ bodyText: body, title: "标题乙" });
+  assert.equal(fpA.bodyFingerprint, fpB.bodyFingerprint);
+  const merged = mergeFocusSeats([
+    seat({ article_id: "ra", title: "标题甲", score: 70, body_fingerprint: fpA.bodyFingerprint, body_minhash: fpA.bodyMinhash, fingerprint_kind: "body", body_length: body.length }),
+    seat({ article_id: "rb", title: "标题乙", score: 68, body_fingerprint: fpB.bodyFingerprint, body_minhash: fpB.bodyMinhash, fingerprint_kind: "body", body_length: body.length }),
+  ]);
+  assert.equal(merged.length, 1);
   assert.equal(merged[0]!.report_count, 2);
+});
+test("MinHash at or above the auto threshold with close length merges", () => {
+  const hi = mockMinhash(116, 1);
+  assert.ok(similarity(hi, mockMinhash(116, 2)) >= 0.9);
+  const merged = mergeFocusSeats([
+    seat({ article_id: "ra", body_fingerprint: "fp-a", body_minhash: hi, fingerprint_kind: "body", body_length: 1000 }),
+    seat({ article_id: "rb", body_fingerprint: "fp-b", body_minhash: mockMinhash(116, 2), fingerprint_kind: "body", body_length: 1050 }),
+  ]);
+  assert.equal(merged.length, 1);
+});
+test("grey-zone similarity stays separate on the read path", () => {
+  const grey = mockMinhash(96, 1);
+  const sim = similarity(grey, mockMinhash(96, 2));
+  assert.ok(sim >= 0.6 && sim < 0.9);
+  const rows = mergeFocusSeats([
+    seat({ article_id: "ra", body_fingerprint: "fp-a", body_minhash: grey, fingerprint_kind: "body", body_length: 1000 }),
+    seat({ article_id: "rb", body_fingerprint: "fp-b", body_minhash: mockMinhash(96, 2), fingerprint_kind: "body", body_length: 1000 }),
+  ]);
+  assert.equal(rows.length, 2, "灰色区交给写路径模型复核，读路径不自动合并");
+});
+test("weak title-summary evidence never auto-merges on similarity", () => {
+  const merged = mergeFocusSeats([
+    seat({ article_id: "wa", body_fingerprint: "fp-a", body_minhash: mockMinhash(116, 1), fingerprint_kind: "title-summary", body_length: 0 }),
+    seat({ article_id: "wb", body_fingerprint: "fp-b", body_minhash: mockMinhash(116, 2), fingerprint_kind: "title-summary", body_length: 0 }),
+  ]);
+  assert.equal(merged.length, 2, "弱证据不做近似自动合并");
+});
+test("a wide length gap blocks the auto merge even at high similarity", () => {
+  const merged = mergeFocusSeats([
+    seat({ article_id: "ra", body_fingerprint: "fp-a", body_minhash: mockMinhash(116, 1), fingerprint_kind: "body", body_length: 1000 }),
+    seat({ article_id: "rb", body_fingerprint: "fp-b", body_minhash: mockMinhash(116, 2), fingerprint_kind: "body", body_length: 2000 }),
+  ]);
+  assert.equal(merged.length, 2, "长度比悬殊不自动合并");
+});
+test("province and year editions without fingerprints stay separate", () => {
   const kept = mergeFocusSeats([ seat({ article_id: "hb", title: "湖北省印发全民国防教育十五五规划实施方案", score: 70 }), seat({ article_id: "hn", title: "湖南省印发全民国防教育十五五规划实施方案", score: 68 }), seat({ article_id: "e27", title: "教育部部署2027届全国普通高校毕业生就业工作", score: 66 }), seat({ article_id: "e28", title: "教育部部署2028届全国普通高校毕业生就业工作", score: 64 }), ]);
   assert.equal(kept.length, 4);
   const editions = mergeFocusSeats([ seat({ article_id: "hb2", title: "省教育厅办公室关于做好2027届普通高校毕业生就业创业工作的通知（湖北省）", score: 70 }), seat({ article_id: "hn2", title: "省教育厅办公室关于做好2027届普通高校毕业生就业创业工作的通知（湖南省）", score: 68 }), ]);
   assert.equal(editions.length, 2, "省版各占一席");
+});
+test("document key stopwords filter publication names", () => {
+  assert.deepEqual(documentKeys("怀进鹏在《求是》撰文，采访刊于《人民日报》"), []);
+  assert.deepEqual(documentKeys("中办印发《关于深入推进基础教育高质量发展的意见》"), ["关于深入推进基础教育高质量发展的意见"]);
 });
 test("lone reports without a shared key stay separate seats", () => {
   const rows = mergeFocusSeats([ seat({ article_id: "x", title: "某地开展思政课集体备课", score: 70 }), seat({ article_id: "y", title: "某校举办辅导员素质能力大赛", score: 70 }), ]); assert.equal(rows.length, 2);
