@@ -1,0 +1,77 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>方案 D · 议题骨架 + 要闻版面</title>
+<style>
+:root{--bg:#f8f6f1;--surface:#fffcf7;--sunk:#f1eee7;--ink:#26221c;--ink2:#37322b;--ink3:#5c5446;--ink4:#6b6252;--line:#b3b0a7;--line-strong:#938f83;--line-soft:#e8e4da;--accent:#9e2a25;--accent-soft:rgba(158,42,37,.07)}
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:var(--bg);color:var(--ink);font:14px/1.6 system-ui,-apple-system,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;-webkit-font-smoothing:antialiased}
+.tag{background:var(--ink);color:var(--bg);font-size:12px;letter-spacing:.2em;padding:6px 36px}
+.wrap{max-width:1120px;margin:0 auto;padding:22px 36px 60px}
+.num{font-variant-numeric:tabular-nums}
+.kai{font-family:"LXGW WenKai","STKaiti","KaiTi",serif}
+.kicker{display:flex;align-items:center;gap:10px;font-size:12px;font-weight:600;letter-spacing:.3em;color:var(--accent)}
+.kicker i{display:block;width:24px;height:2px;border-radius:2px;background:var(--accent)}
+.clamp2{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.g-mast{display:flex;align-items:flex-end;justify-content:space-between;gap:40px;padding:10px 0 22px;border-bottom:2px solid var(--ink)}
+.g-lead{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:56px;padding:30px 0 30px;border-bottom:2px solid var(--ink)}
+.g-block{display:grid;grid-template-columns:230px minmax(0,1fr);gap:44px;padding:26px 0 10px;border-top:1px solid var(--line-strong)}
+.g-two{display:grid;grid-template-columns:1fr 1fr}
+.cell-l{padding:20px 36px 20px 0}
+.cell-r{padding:20px 0 20px 36px;border-left:1px solid var(--line)}
+.eye{display:flex;align-items:stretch;background:var(--sunk);border-radius:14px}
+.idx{display:flex;flex-wrap:wrap;gap:8px 22px;align-items:baseline}
+@media(max-width:820px){
+ .tag{padding:6px 18px}.wrap{padding:16px 18px 44px}
+ .g-mast{flex-direction:column;align-items:flex-start;gap:16px}
+ .g-lead{grid-template-columns:1fr;gap:20px;padding:22px 0}
+ .g-block{grid-template-columns:1fr;gap:12px;padding:20px 0 6px}
+ .g-two{grid-template-columns:1fr}
+ .cell-l,.cell-r{padding:16px 0;border-left:0}
+ .cell-r{border-top:1px solid var(--line-soft)}
+ .eye{align-self:stretch}
+ .h1{font-size:52px!important}
+ .lead-h{font-size:28px!important}
+}
+</style><body><div class="tag">方案 D · 议题骨架 + 要闻版面（效果图 · 真实数据）</div><div class="wrap" id="app"></div>
+<script>var E=[
+{r:1,s:90,src:4,rep:6,g:"教育规划",t:"中办、国办印发《关于深入推进基础教育高质量发展的意见》",d:"中共中央办公厅、国务院办公厅印发《关于深入推进基础教育高质量发展的意见》，提出到2030年九年义务教育优质均衡水平显著提升、到2035年全面建成高质量基础教育体系。",n:["中国政府网·推送信息","教育部·工作动态","教育部·媒体聚焦","中国教育在线·资讯"]},
+{r:2,s:88,src:2,rep:2,g:"AI与教育数字化",t:"习近平在二十届中央政治局第二十三次集体学习时强调使互联网成为思想引领、道德培育、文化传承的重要阵地",d:"习近平在二十届中央政治局第二十三次集体学习时强调，要加强网络生态治理，使互联网成为思想引领、道德培育、文化传承的重要阵地。他指出网络生态治理是网络强国建设的重要任务，事关国家发展和安全，事关人民群众切身利益。",n:["教育部·时政","思政网·特别推荐-总书记"]},
+{r:3,s:85,src:1,rep:2,g:"AI与教育数字化",t:"《求是》杂志发表习近平总书记重要文章《使互联网成为思想引领、道德培育、文化传承的重要阵地》",d:"《求是》杂志发表习近平总书记重要文章《使互联网成为思想引领、道德培育、文化传承的重要阵地》。",n:["求是网"]},
+{r:4,s:84,src:2,rep:3,g:"党建与从严治党",t:"教育部党组书记、部长怀进鹏在《求是》撰文：全面加强学校党建工作",d:"教育部党组书记、部长怀进鹏在《求是》撰文，围绕全面加强学校党建工作阐述战略意蕴、新时代成效和重点任务。文章提出从教育的政治属性、人民属性、战略属性把握学校党建的时代价值，坚持党对教育工作的全面领导、落实立德树人根本任务。",n:["思政网·特别推荐-教育部","求是网"]},
+{r:5,s:83,src:2,rep:2,g:"党建与从严治党",t:"怀进鹏接受《人民日报》采访谈以高质量党建引领教育事业高质量发展",d:"教育部党组书记、部长怀进鹏接受《人民日报》记者采访，围绕党的二十届五中全会《决定》关于推进学校党建工作的部署作出解读。他从教育的政治属性、人民属性、战略属性三方面阐释全面加强学校党建工作的意义。",n:["思政网·特别推荐-教育部","教育部·工作动态"]},
+{r:6,s:82,src:4,rep:4,g:"党建与从严治党",t:"教育部党组书记、部长怀进鹏接受新华社采访谈加强学校党建工作",d:"教育部党组书记、部长怀进鹏接受新华社记者采访，围绕党的二十届五中全会关于推进学校党建工作的部署谈理解与落实。他表示，全面加强学校党建工作是坚持社会主义办学方向、确保党的事业后继有人的根本保证。",n:["思政网·特别推荐-教育部","中国政府网·政策解读","中国教育在线·资讯","教育部·工作动态"]},
+{r:7,s:82,src:5,rep:6,g:"就业与生涯",t:"教育部印发通知部署2027届全国普通高校毕业生就业工作",d:"教育部印发《关于做好2027届全国普通高校毕业生就业工作的通知》（教就业〔2026〕4号），部署2027届高校毕业生就业工作，坚持扩容量与提质量并重，一体推进拓渠道、优服务、强帮困、促适配等重点任务。",n:["中国教育在线·资讯","中国教育新闻网·高教","中青在线·教育","学信网·就业资讯","教育部·工作动态"]},
+{r:8,s:82,src:1,rep:1,g:"党建与从严治党",t:"怀进鹏撰文阐述全面加强学校党建工作",d:"教育部党组书记、部长怀进鹏撰文提出全面加强学校党建工作，从政治属性、人民属性、战略属性三方面阐明其战略意蕴，并部署五项重点任务。",n:["教育部·教育要闻"]},
+{r:9,s:82,src:1,rep:1,g:"党建与从严治党",t:"怀进鹏：全面加强学校党建工作",d:"怀进鹏在《求是》撰文提出全面加强学校党建工作。文章总结新时代学校党建成效，包括创建培育示范高校47个、标杆院系487个、样板党支部4510个，全国2700多所高校建设“一站式”学生社区、成立党组织4.8万个。",n:["求是网"]},
+{r:10,s:82,src:1,rep:1,g:"AI与教育数字化",t:"习近平：使互联网成为思想引领、道德培育、文化传承的重要阵地",d:"习近平在二十届中央政治局第二十三次集体学习时强调，要加强网络生态治理，使互联网成为思想引领、道德培育、文化传承的重要阵地。他提出丰富网络优质内容供给，深化党的创新理论网上宣传。",n:["求是网"]}
+];
+var G=[
+{k:"党建与从严治党",slug:"party-building",note:"党的建设与全面从严治党部署：党员教育、基层组织建设、风清气正育人生态。"},
+{k:"AI与教育数字化",slug:"ai-education",note:"人工智能与教育数字化趋势：AI 赋能思政工作、数字校园、智慧思政。"},
+{k:"就业与生涯",slug:"career-employment",note:"就业创业指导与生涯规划：就业育人、就业市场动态与政策。"}
+];
+var lead=E[0], rest=E.slice(1), h="";
+h+='<div style="display:flex;justify-content:space-between;font-size:12px;color:var(--ink4);padding-bottom:10px"><span class="num">2026 年 12 月 12 日 星期六</span><span style="letter-spacing:.5em">思政</span><span>每 14 天更新</span></div>';
+h+='<header class="g-mast"><div><h1 class="kai h1" style="font-size:76px;line-height:1;letter-spacing:.1em">近期关注</h1><p style="margin-top:12px;font-size:12px;letter-spacing:.42em;color:var(--ink4)">思政智汇 · SIZHENGZHIHUI</p></div>';
+h+='<div class="eye"><div style="flex:1;min-width:120px;padding:16px 12px;text-align:center"><div class="num" style="font-size:60px;font-weight:900;line-height:.95;letter-spacing:-.04em">10</div><div style="margin-top:6px;font-size:12px;color:var(--ink3)">条精选</div></div><div style="flex:1;min-width:150px;padding:16px 18px;border-left:1px solid var(--line);font-size:12px;color:var(--ink4);display:flex;flex-direction:column;justify-content:center;gap:4px"><div>过去 <b class="num" style="color:var(--ink2)">14</b> 天</div><div><b class="num" style="color:var(--ink2)">4</b> 个议题</div><div><b class="num" style="color:var(--ink2)">28</b> 篇报道</div></div></div></header>';
+h+='<div style="display:flex;flex-wrap:wrap;gap:10px 28px;align-items:baseline;border-bottom:1px solid var(--line);padding:12px 0"><span style="font-size:19px;font-weight:800">这 14 天，思政圈在聊 <span style="color:var(--accent)">四件事</span></span><span class="idx" style="margin-left:auto;font-size:12.5px;color:var(--ink3)"><span><b class="num" style="color:var(--accent)">01</b> 基础教育 · 头条</span><span><b class="num" style="color:var(--accent)">02</b> 党建与从严治党 <span class="num" style="color:var(--ink4)">5</span></span><span><b class="num" style="color:var(--accent)">03</b> AI与教育数字化 <span class="num" style="color:var(--ink4)">3</span></span><span><b class="num" style="color:var(--accent)">04</b> 就业与生涯 <span class="num" style="color:var(--ink4)">1</span></span></span></div>';
+h+='<section class="g-lead"><div><div class="kicker"><i></i>头条</div><h2 class="lead-h" style="margin-top:16px;font-size:42px;font-weight:900;line-height:1.26;letter-spacing:-.025em">'+lead.t+'</h2><p style="margin-top:18px;font-size:16.5px;line-height:1.9;color:var(--ink2)">'+lead.d+'</p><p style="margin-top:16px;font-size:12.5px;color:var(--ink4)">来源：'+lead.n.join("、")+'</p><p style="margin-top:8px;font-size:12.5px"><a href="#" style="color:var(--accent)">议题：教育规划 →</a></p></div>';
+h+='<aside style="background:var(--sunk);border-radius:14px;padding:22px 24px;align-self:start"><div style="font-size:12px;color:var(--ink4);letter-spacing:.1em">AI 评分</div><div class="num" style="font-size:76px;font-weight:900;line-height:1;color:var(--accent);letter-spacing:-.04em">'+lead.s+'</div><div style="margin-top:14px;padding-top:14px;border-top:1px solid var(--line);font-size:13px;color:var(--ink3);display:flex;justify-content:space-between"><span>来源</span><b class="num" style="color:var(--ink)">'+lead.src+' 个</b></div><div style="margin-top:8px;font-size:13px;color:var(--ink3);display:flex;justify-content:space-between"><span>报道</span><b class="num" style="color:var(--ink)">'+lead.rep+' 篇</b></div></aside></section>';
+G.forEach(function(g,i){
+  var items=rest.filter(function(e){return e.g===g.k});
+  if(!items.length) return;
+  var reps=items.reduce(function(a,e){return a+e.rep},0), top=items[0], others=items.slice(1);
+  h+='<section class="g-block"><div><div class="num" style="font-size:13px;font-weight:900;letter-spacing:.12em;color:var(--accent)">'+String(i+2).padStart(2,"0")+'</div><h2 style="margin-top:6px;font-size:28px;font-weight:900;letter-spacing:-.02em;line-height:1.25">'+g.k+'</h2><p style="margin-top:8px;font-size:12.5px;line-height:1.7;color:var(--ink4)">'+g.note+'</p><p style="margin-top:12px;font-size:12px;color:var(--ink4)"><b class="num" style="color:var(--ink2)">'+items.length+'</b> 条精选 · <b class="num" style="color:var(--ink2)">'+reps+'</b> 篇报道</p><p style="margin-top:8px;font-size:12.5px"><a href="#" style="color:var(--accent)">进入主题 →</a></p></div><div>';
+  h+='<article style="padding:2px 0 18px"><div style="display:flex;gap:16px;align-items:baseline"><span class="num" style="font-size:13px;font-weight:700;color:var(--ink4)">'+String(top.r).padStart(2,"0")+'</span><h3 style="flex:1;font-size:23px;font-weight:800;line-height:1.4;letter-spacing:-.01em">'+top.t+'</h3><span class="num" style="font-size:26px;font-weight:800;color:var(--accent);line-height:1">'+top.s+'</span></div><p class="clamp2" style="margin:8px 0 0 30px;font-size:14.5px;line-height:1.8;color:var(--ink2)">'+top.d+'</p><div style="margin:8px 0 0 30px;font-size:12px;color:var(--ink4)">'+top.n.slice(0,3).join("、")+(top.n.length>3?" 等 "+top.n.length+" 个来源":"")+' · <span class="num">'+top.rep+'</span> 篇报道</div></article>';
+  if(others.length){
+    h+='<div class="g-two" style="border-top:1px solid var(--line)">';
+    others.forEach(function(e,j){
+      var cls=(j%2===0)?"cell-l":"cell-r";
+      h+='<article class="'+cls+'" style="'+(j>=2?"border-top:1px solid var(--line-soft)":"")+'"><div style="display:flex;gap:14px"><span class="num" style="font-size:13px;font-weight:700;color:var(--ink4);padding-top:3px">'+String(e.r).padStart(2,"0")+'</span><div style="min-width:0;flex:1"><h4 style="font-size:16px;font-weight:700;line-height:1.5">'+e.t+'</h4><p class="clamp2" style="margin-top:5px;font-size:13px;line-height:1.7;color:var(--ink3)">'+e.d+'</p><div style="margin-top:8px;font-size:12px;color:var(--ink4)"><span class="num">'+e.src+'</span> 个来源 · <span class="num">'+e.rep+'</span> 篇报道 · AI 评分 <b class="num" style="color:var(--ink2)">'+e.s+'</b></div></div></div></article>';
+    });
+    h+='</div>';
+  }
+  h+='</div></section>';
+});
+h+='<footer style="margin-top:30px;padding-top:14px;border-top:1px solid var(--line);font-size:12px;color:var(--ink4)">12-12 21:24 更新 · 按 AI 评分排序 · 同一事件只计一席 · 议题取自站内主题</footer>';
+document.getElementById("app").innerHTML=h;
+</script></body></html>
