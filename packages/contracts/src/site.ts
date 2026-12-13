@@ -131,6 +131,8 @@ export interface InsightRelated {
   id: string;
   title: string;
   sourceName: string;
+  /** 与当前这篇是否在讲同一件事（同一文件、同一会议或同一发声主体的其他稿件） */
+  sameEvent: boolean;
 }
 export interface InsightDetail extends InsightView {
   keyPoints: string[];

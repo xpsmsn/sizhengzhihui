@@ -206,6 +206,14 @@ function fingerprintMatch(a: FocusSeat, b: FocusSeat): boolean {
   if (ratio < AUTO_LENGTH_MIN || ratio > AUTO_LENGTH_MAX) return false;
   return minhashSimilarity(a.body_minhash, b.body_minhash) >= AUTO_SIMILARITY;
 }
+/**
+ * 同一事件的两种接法：正文几乎相同，或标题在讲同一件事。后者接的是"同一件事、各渠道改写
+ * 标题"——正文指纹对改写过的稿子无能为力，席位就会一件事占好几席。标题规则与政策解读的
+ * 事件聚合共用一份（industry/merge.ts），两处的口径不会漂移。
+ */
+function sameEvent(a: FocusSeat, b: FocusSeat): boolean {
+  return fingerprintMatch(a, b) || titleSimilar(a.title, b.title) || sameVoice(a.title, b.title);
+}
 export function mergeFocusSeats(seats: FocusSeat[]): RecentFocusRow[] {
   const ordered = [...seats].sort(
     (a, b) => (b.score ?? 0) - (a.score ?? 0)
@@ -219,7 +227,7 @@ export function mergeFocusSeats(seats: FocusSeat[]): RecentFocusRow[] {
     const weak = links.length === 1 ? links : [];
     const lookups = [...own, ...weak];
     const gid = lookups.map((k) => groupOfKey.get(k)).find((v) => v !== undefined);
-    const twin = gid ?? groups.findIndex((g) => fingerprintMatch(seat, g[0]!));
+    const twin = gid ?? groups.findIndex((g) => sameEvent(seat, g[0]!));
     const idx = twin >= 0 ? twin : groups.length;
     if (idx === groups.length) groups.push([]);
     groups[idx]!.push(seat);
@@ -269,6 +277,7 @@ export function mergeFocusSeats(seats: FocusSeat[]): RecentFocusRow[] {
   );
 }
 import { HOT_FACE_LIMIT, type HotParticipant, type HotStripEntry } from "@aihot/contracts/site";
+import { sameVoice, titleSimilar } from "@aihot/industry/merge";
 import { sql } from "../db.ts";
 import { storedHotRanking, tierRank, type HotEntry, type HotRanking } from "../events/hot.ts";
 import { SHARED_ONLY, cached, cachedByKey } from "../lib/cache.ts";

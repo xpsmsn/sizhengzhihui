@@ -7,7 +7,7 @@ import { filterParams, itemListLd, listPath, pageMeta, readFilters, siteLd } fro
 import { type Screen } from "../components/shell/nav";
 import { Timeline } from "../features/feed/Timeline";
 import { ActiveFilters, CategoryTabs, FeedBar, SearchField, categoryParam } from "../features/feed/Filters";
-import { IconArrowRight, IconChart, IconDoc, IconMinus, IconTrendDown, IconTrendUp, IconUser, IconUsers } from "../components/icons";
+import { IconArrowRight, IconMinus, IconTrendDown, IconTrendUp } from "../components/icons";
 import { Faces } from "../features/hot/Heat";
 
 export const handle: Screen = { tab: "featured", name: "精选" };
@@ -33,7 +33,7 @@ export function meta({ loaderData }: Route.MetaArgs) {
 export default function Home() {
   const { data, filters } = useLoaderData<typeof loader>();
   const title = filters.tag ? `#${filters.tag}` : "精选";
-  return <div className="pb-6">{/* Phones: the bar (精选 | 全部, filter, search), the filter in use, today's hot topics, the feed. */}<FeedBar base="/" category={filters.category} channel={filters.channel} /><ActiveFilters base="/" category={filters.category} channel={filters.channel} tag={filters.tag} />{/* One h1 per viewport: a screen-reader heading on phones, the visible title on desktop. */}<h1 className="sr-only lg:not-sr-only lg:text-[24px] lg:font-semibold lg:leading-[1.3] lg:text-ink">{title}</h1><div className="hidden lg:block"><div className="mb-5 mt-4 flex items-center justify-between gap-4"><CategoryTabs base="/" category={filters.category} channel={filters.channel} layoutId="home-cat-desk" className="min-w-0" /><SearchField keep={{ category: categoryParam(filters.category) }} /></div></div>{data.hot && <HotTopics entries={data.hot} />}<RoleEntries /><Timeline initial={data} filters={data.filters} /></div>;
+  return <div className="pb-6">{/* Phones: the bar (精选 | 全部, filter, search), the filter in use, today's hot topics, the feed. */}<FeedBar base="/" category={filters.category} channel={filters.channel} /><ActiveFilters base="/" category={filters.category} channel={filters.channel} tag={filters.tag} />{/* One h1 per viewport: a screen-reader heading on phones, the visible title on desktop. */}<h1 className="sr-only lg:not-sr-only lg:text-[24px] lg:font-semibold lg:leading-[1.3] lg:text-ink">{title}</h1><div className="hidden lg:block"><div className="mb-5 mt-4 flex items-center justify-between gap-4"><CategoryTabs base="/" category={filters.category} channel={filters.channel} layoutId="home-cat-desk" className="min-w-0" /><SearchField keep={{ category: categoryParam(filters.category) }} /></div></div>{data.hot && <HotTopics entries={data.hot} />}<Timeline initial={data} filters={data.filters} /></div>;
 }
 
 const RANK_COLOR = ["text-[15px] font-black text-rank-1", "text-[15px] font-black text-rank-2", "text-[15px] font-black text-rank-3"];
@@ -74,37 +74,5 @@ export function HotTopics({ entries }: { entries: HotStripEntry[] }) {
                   <span className="text-[12.5px] text-ink-4">{e.sourceName}</span>
                 )}</span><span className="flex items-center justify-end gap-2.5 sm:contents"><span className="whitespace-nowrap text-right text-[12.5px] text-ink-4" title="AI 评分"><span className="num text-[13.5px] font-semibold text-ink-2">{Math.round(e.heat)}</span> 分</span><span className="flex w-5 justify-center"><TrendMark trend={e.trend} /></span></span></Link></li>
         ))}</ol></section>
-  );
-}
-
-const ROLES = [
-  { icon: IconUsers, name: "辅导员", desc: "三全育人、一站式社区与学生成长", to: "/topics/sanquan-education" },
-  { icon: IconChart, name: "领导", desc: "重要讲话、党建与教育规划", to: "/topics/key-speech" },
-  { icon: IconDoc, name: "教职工", desc: "思政课、教学改革与教育数字化", to: "/topics/sizheng-course" },
-  { icon: IconUser, name: "学生", desc: "就业生涯、网络文明与社区服务", to: "/topics/career-employment" },
-];
-
-/**
- * 按身份浏览：四类读者各有一个入口，先落到最相关的主题页，不做完整个性化。身份与主题的映射是
- * 建议方案，可在验收时调整，后续再扩展为多主题聚合。
- */
-export function RoleEntries() {
-  return (
-    <section aria-labelledby="role-entries" className="mb-4 lg:mb-6">
-      <h2 id="role-entries" className="mb-2.5 text-[13.5px] font-semibold text-ink-2 lg:mb-3">按身份浏览</h2>
-      <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-4 lg:gap-3">
-        {ROLES.map((r) => (
-          <Link key={r.name} viewTransition to={r.to} className="card group flex items-start gap-2.5 p-3.5 transition-colors hover:bg-bg-sunk/60 lg:p-4">
-            <span className="flex size-9 shrink-0 items-center justify-center rounded-control bg-accent-soft text-accent transition-colors group-hover:bg-accent group-hover:text-white">
-              <r.icon size={18} />
-            </span>
-            <span className="min-w-0">
-              <span className="block text-[14px] font-semibold text-ink">{r.name}</span>
-              <span className="mt-0.5 block text-[12px] leading-snug text-ink-4">{r.desc}</span>
-            </span>
-          </Link>
-        ))}
-      </div>
-    </section>
   );
 }

@@ -4,6 +4,7 @@
 // 由定时任务 reports.insights 驱动，扫描“已精选、达到评分线、其事件还没有本版解读”的条目；版本升级时重建。
 import { z } from "zod";
 import type { InsightCover, InsightDetail, InsightRelated, InsightView } from "@aihot/contracts/site";
+import { shareFile, sameVoice, titleSimilar } from "@aihot/industry/merge";
 import { TOPIC_TAGS } from "@aihot/industry/taxonomy";
 import { sql } from "../db.ts";
 import { promptText, promptVersion } from "../editorial/writing.ts";
@@ -234,18 +235,32 @@ async function insightCover(articleId: string, factId: number | null): Promise<I
   const srcSet = proxiedImageSet(source, "hero");
   return { url, ...(srcSet ? { srcSet } : {}), width: row.width ?? null, height: row.height ?? null };
 }
-async function insightRelated(articleId: string, tags: string[]): Promise<InsightRelated[]> {
-  if (tags.length === 0) return [];
-  const rows = await sql<{ id: string; title: string; source_name: string; overlap: number }[]>`
-    WITH want(tag) AS (SELECT jsonb_array_elements_text(${sql.json(tags)}))
-    SELECT i.article_id AS id, i.title, i.source_name,
-           (SELECT count(*) FROM jsonb_array_elements_text(i.tags) t WHERE t IN (SELECT tag FROM want))::int AS overlap
+/**
+ * 读完一篇解读后还能看什么。
+ *
+ * 先给"同一件事的其他解读"——同一份文件、同一场会议、同一发声主体的其他稿件。它们来自不同
+ * 渠道、口径各异，是读者理解一件事最好的补充。剩下的位置按标签重合补齐，避免只有一件事时
+ * 侧栏空着。规则与列表页的聚合、近期关注的分席共用 industry/merge.ts。
+ */
+async function insightRelated(current: InsightRow): Promise<InsightRelated[]> {
+  const rows = await sql<{ id: string; title: string; source_name: string; fact_id: number | null; tags: string[] | null }[]>`
+    SELECT i.article_id AS id, i.title, i.source_name, i.fact_id, coalesce(i.tags, '[]'::jsonb) AS tags
     FROM insights i
-    WHERE i.article_id <> ${articleId}
-      AND EXISTS (SELECT 1 FROM jsonb_array_elements_text(i.tags) t WHERE t IN (SELECT tag FROM want))
-    ORDER BY overlap DESC, i.score DESC, i.generated_at DESC
-    LIMIT 6`;
-  return rows.map((r) => ({ id: r.id, title: r.title, sourceName: r.source_name }));
+    WHERE i.article_id <> ${current.article_id}`;
+  const want = new Set(current.tags ?? []);
+  const scored = rows.map((r) => {
+    const overlap = (r.tags ?? []).filter((t) => want.has(t)).length;
+    const sameEvent = (current.fact_id !== null && r.fact_id === current.fact_id)
+      || shareFile(current.title, r.title)
+      || titleSimilar(current.title, r.title)
+      || sameVoice(current.title, r.title);
+    return { r, overlap, sameEvent };
+  });
+  scored.sort((a, b) => Number(b.sameEvent) - Number(a.sameEvent) || b.overlap - a.overlap);
+  return scored
+    .filter((s) => s.sameEvent || s.overlap > 0)
+    .slice(0, 6)
+    .map(({ r, sameEvent }) => ({ id: r.id, title: r.title, sourceName: r.source_name, sameEvent }));
 }
 export async function insightDetail(articleId: string): Promise<InsightDetail | null> {
   const [r] = await sql<InsightRow[]>`
@@ -256,7 +271,7 @@ export async function insightDetail(articleId: string): Promise<InsightDetail | 
   if (!r) return null;
   const [cover, related] = await Promise.all([
     insightCover(r.article_id, r.fact_id),
-    insightRelated(r.article_id, r.tags ?? []),
+    insightRelated(r),
   ]);
   return {
     ...toView(r),
