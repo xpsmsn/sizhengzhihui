@@ -28,8 +28,8 @@ export function meta({ loaderData, location }: Route.MetaArgs) {
   return pageMeta({ title, description, path: location.pathname });
 }
 
-function Section({ id, title, children }: { id?: string; title: string; children: ReactNode }) {
-  return <section id={id} className="mt-7 scroll-mt-6 lg:mt-8"><h2 className="text-[15px] font-semibold text-ink">{title}</h2><div className="mt-2.5 text-[15.5px] leading-[1.9] text-ink-2">{children}</div></section>;
+function Section({ id, title, className = "", children }: { id?: string; title: string; className?: string; children: ReactNode }) {
+  return <section id={id} className={`mt-7 scroll-mt-6 lg:mt-8 ${className}`}><h2 className="text-[15px] font-semibold text-ink">{title}</h2><div className="mt-2.5 text-[15.5px] leading-[1.9] text-ink-2">{children}</div></section>;
 }
 
 export default function InsightDetailPage() {
@@ -55,7 +55,15 @@ export default function InsightDetailPage() {
       )}</>
   );
   const right = (
-    <><RailSection title="更多"><Link viewTransition to="/insights" className="text-[12.5px] font-semibold text-accent hover:text-accent-ink">全部政策解读</Link></RailSection><p className="text-[12px] leading-relaxed text-ink-4">解读由 AI 依据公开来源生成，仅供参考；事实以原文为准。</p></>
+    <>{outline.length > 0 && (
+        <div className="2xl:hidden"><RailSection title="本篇目录"><ul className="space-y-1.5">{outline.map((s) => (
+              <li key={s.id}><a href={`#${s.id}`} className="text-[12.5px] leading-relaxed text-ink-3 transition-colors hover:text-accent">{s.label}</a></li>
+            ))}</ul></RailSection></div>
+      )}{data.related.length > 0 && (
+        <RailSection title="相关解读"><ul className="space-y-2.5">{data.related.slice(0, 5).map((r) => (
+              <li key={r.id}><Link viewTransition to={`/insights/${r.id}`} className="group block"><div className="line-clamp-2 text-[13px] font-medium leading-snug text-ink-2 transition-colors group-hover:text-accent">{r.title}</div><div className="mt-1 text-[11.5px] text-ink-4">{r.sourceName}</div></Link></li>
+            ))}</ul></RailSection>
+      )}<RailSection title="更多"><Link viewTransition to="/insights" className="text-[12.5px] font-semibold text-accent hover:text-accent-ink">全部政策解读</Link></RailSection><p className="text-[12px] leading-relaxed text-ink-4">解读由 AI 依据公开来源生成，仅供参考；事实以原文为准。</p></>
   );
   return (
     <ArticleLayout left={left} right={right}><article className="pb-8 pt-3 lg:pt-2 2xl:pt-1"><nav className="mb-3 flex items-center gap-2 text-[12.5px] text-ink-4"><Link viewTransition to="/insights" className="transition-colors hover:text-accent">政策解读</Link><span aria-hidden="true">·</span><span className="truncate">{data.sourceName}</span><span className="num ml-auto shrink-0 rounded-full bg-accent-soft px-2 py-0.5 font-semibold text-accent lg:hidden">{data.score}</span></nav><h1 data-page-title="" className="text-[26px] font-bold leading-[1.38] tracking-[-0.01em] text-ink lg:text-[32px] lg:leading-[1.34] xl:text-[34px]">{data.title}</h1>{data.cover && (
@@ -85,7 +93,7 @@ export default function InsightDetailPage() {
                 <li key={i} className="flex gap-2.5"><span className="num mt-0.5 shrink-0 text-accent">Q{i + 1}</span><span>{q}</span></li>
               ))}</ul></Section>
         )}{data.related.length > 0 && (
-          <Section title="相关解读"><ul className="divide-y divide-line-soft">{data.related.map((r) => (
+          <Section title="相关解读" className="lg:hidden"><ul className="divide-y divide-line-soft">{data.related.map((r) => (
                 <li key={r.id} className="flex items-baseline gap-2 py-2 text-[14px] leading-relaxed"><Link viewTransition to={`/insights/${r.id}`} className="text-accent hover:underline">{r.title}</Link><span className="ml-auto shrink-0 text-[12px] text-ink-4">{r.sourceName}</span></li>
               ))}</ul></Section>
         )}<div className="mt-8 flex flex-wrap items-center gap-x-5 gap-y-2 border-t border-line pt-4 text-[13.5px]"><Link viewTransition to={`/items/${data.articleId}`} className="font-semibold text-accent hover:text-accent-ink">站内阅读</Link>{data.originalUrl && (

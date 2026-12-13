@@ -289,6 +289,11 @@ function ItemView({ item }: { item: SiteItemDetail }) {
             ))}</div></RailSection>
       )}</>
   );
+  const recommendations = item.recommendations.length > 0 && (
+    <RailSection title="同主题推荐"><ul className="space-y-3">{item.recommendations.map((r) => (
+          <li key={r.id}><Link viewTransition to={`/items/${r.id}`} className="group block"><div className="line-clamp-2 text-[13px] font-medium leading-snug text-ink-2 transition-colors group-hover:text-accent">{r.title}</div><div className="mt-1 text-[11.5px] text-ink-4">{r.sourceName}</div></Link></li>
+        ))}</ul></RailSection>
+  );
   return (
     <div className="mx-auto max-w-[var(--page-max-reading)] pb-8">{item.body && <ReadingProgress />}{/* Phones: back to where the reader came from, the title once it has scrolled away, more actions. */}<PhoneBar back={{ to: item.selected ? "/" : "/all", label: item.selected ? "精选" : "全部" }} title={isX ? item.x!.authorName : item.title} actions={
           <BarButton label="更多操作" onClick={() => setActionsOpen(true)}>
@@ -304,6 +309,7 @@ function ItemView({ item }: { item: SiteItemDetail }) {
           <>
             {actions}
             {notes}
+            {recommendations}
             <div className="space-y-8 2xl:hidden">{outline}</div>
           </>
         } >{/* Between lg and 2xl the left rail is hidden: 返回 stays at the top while reading, as on the original site. */}<div className="sticky top-0 z-20 -mx-2 hidden bg-bg/95 px-2 py-1.5 backdrop-blur lg:block 2xl:hidden">{backButton}</div><article className="pb-6 pt-3 lg:pt-2 2xl:pt-1"><ReadingHead item={item} />{item.reason && !summaryOnly && (

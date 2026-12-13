@@ -39,6 +39,23 @@ function readingBody(
   const sent = shown ? page(shown) : { html: shown, outline: [] };
   return { body: { zh: bodyLanguage === "zh" ? sent.html : null, original: bodyLanguage === "original" ? sent.html : null, zhKind: zh?.kind ?? null, complete }, outline: sent.outline, hasTranslation: zh?.kind === "translation" && !!zh.html && !!original, bodyLanguage, };
 }
+const RECOMMEND_LIMIT = 5;
+async function loadTopicRecommendations(slug: string, currentId: string, now: Date): Promise<TopicRecommendation[]> {
+  const topic = findTopic(slug);
+  if (!topic) return [];
+  // 同主题的其他公开文章：每个事件只取一条代表（避免同事件多来源再次刷屏），外层再按精选、时间排序。
+  return sql<TopicRecommendation[]>`
+    SELECT id, title, "sourceName", score FROM (
+      SELECT DISTINCT ON (coalesce(p.fact_id::text, p.article_id))
+        p.article_id AS id, p.title, s.name AS "sourceName", p.score, p.selected, p.timeline_at
+      FROM publications p JOIN sources s ON s.id = p.source_id
+      WHERE p.tags && ${topic.tags} AND p.article_id <> ${currentId}
+        AND ${listedCondition(now)}
+      ORDER BY coalesce(p.fact_id::text, p.article_id), p.selected DESC, p.score DESC NULLS LAST, p.timeline_at DESC
+    ) sub
+    ORDER BY selected DESC, timeline_at DESC
+    LIMIT ${RECOMMEND_LIMIT}`;
+}
 export async function loadItemDetail(id: string, language: "zh" | "original" = "zh", now = new Date()): Promise<DetailResult> {
   const row = await loadRow(id);
   if (!row || !hasItemPage({ visibility: row.visibility, sourceMode: row.source_mode })) return { kind: "not_found" };
@@ -67,6 +84,7 @@ export async function loadItemDetail(id: string, language: "zh" | "original" = "
       group: null,
       hasTranslation: false,
       bodyLanguage: "original",
+      recommendations: [],
     };
     return { kind: "found", item, row };
   }
@@ -112,6 +130,9 @@ export async function loadItemDetail(id: string, language: "zh" | "original" = "
   const chars = original?.chars ?? (row.body_text ? [...row.body_text.replace(/\s+/g, " ")].length : 0);
   const mode = readingModeOf({ hasBody, hasExcerpt: !!original?.excerpt });
   const insight = hasBody ? null : await itemInsight(id);
+  const recommendations = row.topics[0]
+    ? await loadTopicRecommendations(row.topics[0], id, now)
+    : [];
   const item: SiteItemDetail = {
     ...summary,
     x,
@@ -130,6 +151,7 @@ export async function loadItemDetail(id: string, language: "zh" | "original" = "
     group,
     hasTranslation: reading.hasTranslation,
     bodyLanguage: reading.bodyLanguage,
+    recommendations,
   };
   return { kind: "found", item, row };
 }
@@ -433,7 +455,7 @@ export function dropLeadingTitleBlock(html: string, titles: Array<string | null 
   }
   return html;
 }
-import { type ItemAvailability, type OutlineEntry, type SiteItemDetail, type SiteItemInsight, type StoryRef } from "@aihot/contracts/site";
+import { type ItemAvailability, type OutlineEntry, type SiteItemDetail, type SiteItemInsight, type StoryRef, type TopicRecommendation } from "@aihot/contracts/site";
 import { ITEM_COPY, SITE } from "@aihot/site";
 import { bodyToMarkdown } from "../content/extract.ts";
 import { sql } from "../db.ts";
@@ -442,4 +464,4 @@ import { proxyBodyImages } from "../media/imgproxy.ts";
 import { textToHtml } from "../content/sanitize.ts";
 import { ITEM_COLUMNS, ITEM_FROM, exportTranslation, isChineseBody, seatHolders, showsPost, toItemSummary, xView, type ItemRow } from "./items.ts";
 import { evidenceCondition, hasItemPage, isFileStyleTitle, itemUrl, listedCondition, publicSourceName, siteUrl } from "./scope.ts";
-import { topicLinks, topicMembership } from "./topics.ts";
+import { findTopic, topicLinks, topicMembership } from "./topics.ts";

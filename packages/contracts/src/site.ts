@@ -162,6 +162,12 @@ export interface SiteItemReading {
   minutes: number;
   docNumber: string | null;
 }
+export interface TopicRecommendation {
+  id: string;
+  title: string;
+  sourceName: string;
+  score: number | null;
+}
 export interface SiteItemDetail extends ItemSummary {
   x: Omit<XPostView, "text" | "translation"> | null;
   sameEvent?: { id: string; title: string } | null;
@@ -179,6 +185,7 @@ export interface SiteItemDetail extends ItemSummary {
   group: GroupInfo | null;
   hasTranslation: boolean;
   bodyLanguage: "zh" | "original";
+  recommendations: TopicRecommendation[];
 }
 export interface GroupReport {
   id: string;
