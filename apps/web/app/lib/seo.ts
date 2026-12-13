@@ -48,16 +48,20 @@ export function readFilters(params: URLSearchParams): TimelineFilters {
   const raw = params.get("category");
   const parts = [...new Set((raw ?? "").split(",").map((s) => s.trim()).filter(isCategoryKey))];
   const category = parts.length === 0 ? null : parts.length === 1 ? parts[0] : parts;
+  const scoreRaw = params.get("minScore");
+  const scoreNum = scoreRaw === null ? null : Number(scoreRaw);
+  const minScore = scoreNum !== null && Number.isInteger(scoreNum) && scoreNum >= 0 && scoreNum <= 100 ? scoreNum : null;
   return {
     channel: isChannelKey(channel) ? channel : "all",
     category,
     tag: params.get("tag")?.trim() || null,
+    minScore,
   };
 }
 
 export function filterParams(f: TimelineFilters) {
   const cat = f.category;
-  return { channel: f.channel === "all" ? null : f.channel, category: cat == null ? null : typeof cat === "string" ? cat : [...cat].join(","), tag: f.tag };
+  return { channel: f.channel === "all" ? null : f.channel, category: cat == null ? null : typeof cat === "string" ? cat : [...cat].join(","), tag: f.tag, minScore: f.minScore ?? null };
 }
 
 export function titled(title: string): string {

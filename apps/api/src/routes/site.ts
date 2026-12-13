@@ -23,6 +23,7 @@ export interface FilterParams {
   channel: ChannelKey;
   category: CategoryKey | readonly CategoryKey[] | null;
   tag: string | null;
+  minScore: number | null;
 }
 export function parseFilters(q: Record<string, string>): FilterParams {
   const channel = q.channel ?? "all";
@@ -36,7 +37,13 @@ export function parseFilters(q: Record<string, string>): FilterParams {
     category = keys.length === 1 ? keys[0] : keys;
   }
   const tag = q.tag?.trim() ? q.tag.trim().slice(0, 60) : null;
-  return { channel, category, tag };
+  let minScore: number | null = null;
+  if (q.minScore !== undefined && q.minScore !== "") {
+    const n = Number(q.minScore);
+    if (!Number.isInteger(n) || n < 0 || n > 100) throw new BadRequest("invalid minScore");
+    minScore = n;
+  }
+  return { channel, category, tag, minScore };
 }
 export function registerSite(app: FastifyInstance) {
   app.get("/api/site/meta", siteHandler(async (req, reply) => { return sendJsonWithEtag(req, reply, siteMeta(), { etagPrefix: "meta", cacheControl: "public, max-age=60, s-maxage=60" }); }));
@@ -158,4 +165,4 @@ import { loadSiteStats } from "@aihot/backend/site/stats";
 import { listTopicSummaries, loadTopicPage, topicBrowseLinks } from "@aihot/backend/publication/topics";
 import { listReports, loadReport, loadReportMonth, loadReportNavigation, reportNavigation, type ReportKind } from "@aihot/backend/publication/reports";
 import { looseQuery, sendJsonWithEtag, sendProblem } from "../http/respond.ts";
-import { FeedbackRejected, submitFeedback, type FeedbackInput } from "@aihot/backend/operations/feedback";
+import { FeedbackRejected, submitFeedback, type FeedbackInput } from "@aihot/backend/operations/feedback";

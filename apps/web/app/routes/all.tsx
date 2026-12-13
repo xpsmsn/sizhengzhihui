@@ -7,7 +7,7 @@ import { beijingTime } from "@aihot/contracts/time";
 import { cachedPage, loadOr404 } from "../lib/api.server";
 import { pageReuse } from "../lib/page-reuse";
 import { filterParams, itemListLd, listPath, pageMeta, readFilters } from "../lib/seo";
-import { ActiveFilters, CategoryTabs, FeedBar, SearchField } from "../features/feed/Filters";
+import { ActiveFilters, CategoryTabs, FeedBar, ScoreTabs, SearchField } from "../features/feed/Filters";
 import { PillTabs } from "../components/ui/Controls";
 import { DayList, Pagination } from "../features/feed/Timeline";
 import { EmptyState } from "../components/ui/Page";
@@ -94,7 +94,7 @@ export default function AllPage() {
           } />
       ) : (
         <FeedBar base="/all" category={f.category} channel={f.channel} />
-      )}<ActiveFilters base="/all" category={f.category} channel={f.channel} tag={f.tag} />{/* Desktop, as on 精选: the title, then one filter row with the search field aligned on the right. */}{/* One h1 per viewport: a screen-reader heading on phones, the visible title on desktop. */}<h1 className="sr-only lg:not-sr-only lg:text-[24px] lg:font-semibold lg:leading-[1.3] lg:text-ink">{title ?? ALL_TITLE}</h1><div className="hidden lg:block"><div className="mb-5 mt-4 flex items-center justify-between gap-4"><CategoryTabs base="/all" category={f.category} channel={f.channel} layoutId="all-cat-desk" className="min-w-0" /><SearchField defaultValue={f.q ?? ""} keep={keep} /></div></div>{f.q && (
+      )}<ActiveFilters base="/all" category={f.category} channel={f.channel} tag={f.tag} />{/* Desktop, as on 精选: the title, then one filter row with the search field aligned on the right. */}{/* One h1 per viewport: a screen-reader heading on phones, the visible title on desktop. */}<h1 className="sr-only lg:not-sr-only lg:text-[24px] lg:font-semibold lg:leading-[1.3] lg:text-ink">{title ?? ALL_TITLE}</h1><div className="hidden lg:block"><div className="mb-5 mt-4 flex items-center justify-between gap-4"><CategoryTabs base="/all" category={f.category} channel={f.channel} layoutId="all-cat-desk" className="min-w-0" /><SearchField defaultValue={f.q ?? ""} keep={keep} /></div></div><div className="mb-4 flex items-center gap-2"><span className="hidden text-[12px] text-ink-4 lg:inline">质量</span><ScoreTabs base="/all" minScore={f.minScore} /></div>{f.q && (
         <div className="mb-3 mt-1 flex flex-wrap items-center justify-between gap-2 lg:mt-0"><PillTabs size="xs" layoutId="all-search-sort" label="搜索排序" active={f.tab} items={(["time", "relevance"] as const).map((t) => ({ key: t, label: t === "time" ? "按时间" : "全文相关", to: searchTabHref(t) }))} /><span className="text-[12px] text-ink-4">找到 <span className="num">{data.total >= 2000 ? "2000+" : data.total}</span> 条 · 更新于 <span className="num">{updated}</span></span></div>
       )}<div className={`transition-opacity duration-200 ${busy ? "opacity-50" : ""}`}>{data.items.length === 0 ? (
           <div className="mt-2 lg:card"><EmptyState title="没有找到相关内容" action={

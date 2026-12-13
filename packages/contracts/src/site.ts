@@ -81,6 +81,7 @@ export interface TimelineFilters {
   channel: ChannelKey;
   category: CategoryKey | readonly CategoryKey[] | null;
   tag: string | null;
+  minScore?: number | null;
 }
 export interface TimelineResponse {
   filters: TimelineFilters;

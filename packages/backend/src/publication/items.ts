@@ -79,6 +79,10 @@ export function tagCondition(tag: string | null | undefined) {
   if (!tag) return sql``;
   return sql`AND p.tags @> ${[tag]}::text[]`;
 }
+export function scoreCondition(minScore: number | null | undefined) {
+  if (minScore == null) return sql``;
+  return sql`AND p.score >= ${minScore}`;
+}
 function mediaView(m: Record<string, any>, mode: "card" | "thumb" | "full" = "thumb", responsive = false): MediaView | null {
   const url = proxiedImage(m.url, mode);
   if (!url) return null;
@@ -170,4 +174,4 @@ export async function seatHolders(rows: ItemRow[], now: Date, db: Db = sql): Pro
     WHERE p.fact_id IN ${db([...new Set(yielding.map((r) => r.fact_id!))])} AND ${seatedCondition(now)}`;
   const byFact = new Map(holders.map((h) => [Number(h.fact_id), { id: h.id, title: h.title }]));
   return new Map(yielding.flatMap((r) => (byFact.has(Number(r.fact_id)) ? [[r.id, byFact.get(Number(r.fact_id))!] as const] : [])));
-}
+}

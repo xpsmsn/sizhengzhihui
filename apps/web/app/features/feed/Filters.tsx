@@ -68,6 +68,25 @@ export function CategoryTabs({ base, category, channel = "all", layoutId, classN
   return <PillTabs items={groupOptions(base, params, "全部").map(o => ({ ...o, prefetch: 'intent' as const }))} active={active} layoutId={layoutId} label="筛选" className={className} />;
 }
 
+const SCORE_OPTIONS = [
+  { key: "all", label: "全部", minScore: null as string | null },
+  { key: "60", label: "60分以上", minScore: "60" },
+  { key: "70", label: "70分以上", minScore: "70" },
+  { key: "80", label: "80分以上", minScore: "80" },
+];
+
+/** 质量门槛开关：按 AI 评分过滤低分动态，保留其他筛选，读路径不触发模型。 */
+export function ScoreTabs({ base, minScore }: { base: "/" | "/all"; minScore: number | null | undefined }) {
+  const [params] = useSearchParams();
+  const active = minScore == null ? "all" : String(minScore);
+  const items = SCORE_OPTIONS.map((o) => ({
+    key: o.key, label: o.label,
+    to: hrefWith(base, params, { minScore: o.minScore }),
+    prefetch: "intent" as const,
+  }));
+  return <PillTabs items={items} active={active} layoutId="score-tabs" label="质量筛选" size="sm" />;
+}
+
 /**
  * The phone bar of 精选 and 全部: the brand, the 精选 | 全部 switch (a filter in use carries over), and
  * buttons for the filter sheet and search.
