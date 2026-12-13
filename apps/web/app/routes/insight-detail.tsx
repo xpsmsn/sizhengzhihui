@@ -10,6 +10,7 @@ import { cachedPage, loadOr404 } from "../lib/api.server";
 import { pageReuse } from "../lib/page-reuse";
 import { pageMeta } from "../lib/seo";
 import { ArticleLayout, RailSection } from "../components/ui/Page";
+import { TagLink } from "../components/ui/TagLink";
 import type { Screen } from "../components/shell/nav";
 
 export const handle: Screen = { tab: "insights", name: "解读" };
@@ -45,7 +46,7 @@ export default function InsightDetailPage() {
   const left = (
     <><RailSection title="来源"><div className="text-[13px] font-semibold text-ink">{data.sourceName}</div><div className="mt-2"><span className="num rounded-full bg-accent-soft px-2 py-0.5 text-[12px] font-semibold text-accent">评分 {data.score}</span></div></RailSection>{tags.length > 0 && (
         <RailSection title="相关标签"><div className="flex flex-wrap gap-1.5">{tags.map((t) => (
-              <Link key={t} viewTransition to={`/tags/${encodeURIComponent(t)}`} className="rounded-full bg-bg-sunk px-2.5 py-1 text-[12px] text-ink-3 transition-colors hover:bg-accent-soft hover:text-accent">#{t}</Link>
+              <TagLink key={t} tag={t} to={`/tags/${encodeURIComponent(t)}`} className="text-[12px]" />
             ))}</div></RailSection>
       )}{outline.length > 0 && (
         <RailSection title="本篇目录"><ul className="space-y-1.5">{outline.map((s) => (
@@ -65,7 +66,7 @@ export default function InsightDetailPage() {
           data.background && <p className="mt-5 text-[15.5px] leading-[1.9] text-ink-2">{data.background}</p>
         )}{tags.length > 0 && (
           <div className="mt-4 flex flex-wrap items-center gap-1.5">{tags.map((t) => (
-              <Link key={t} viewTransition to={`/tags/${encodeURIComponent(t)}`} className="rounded-full bg-bg-sunk px-2.5 py-1 text-[12.5px] text-ink-3 transition-colors hover:bg-accent-soft hover:text-accent">#{t}</Link>
+              <TagLink key={t} tag={t} to={`/tags/${encodeURIComponent(t)}`} />
             ))}</div>
         )}{data.keyPoints.length > 0 && (
           <Section id="points" title="要点"><ul className="space-y-2">{data.keyPoints.map((p, i) => (

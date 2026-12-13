@@ -9,6 +9,7 @@ import { articleLd, breadcrumbLd, pageMeta, siteUrl, titled } from "../lib/seo";
 import { fullDateTime, relativeTime } from "../lib/format";
 import { markRead } from "../lib/local-state";
 import { SameEventBadge, ScoreLabel, SelectedBadge, shownScore } from "../components/ui/labels";
+import { TagLink } from "../components/ui/TagLink";
 import { Menu, MenuItem, PillTabs } from "../components/ui/Controls";
 import { ArticleLayout, RailSection } from "../components/ui/Page";
 import { GroupButton, GroupSources, StarButton } from "../features/feed/FeedItem";
@@ -284,7 +285,7 @@ function ItemView({ item }: { item: SiteItemDetail }) {
             ))}</div></RailSection>
       )}{item.tags.length > 0 && (
         <RailSection title="标签"><div className="flex flex-wrap gap-1.5">{item.tags.slice(0, 8).map((t) => (
-              <Link key={t} to={`/all?tag=${encodeURIComponent(t)}`} className="chip">#{t}</Link>
+              <TagLink key={t} tag={t} />
             ))}</div></RailSection>
       )}</>
   );
@@ -352,7 +353,7 @@ function ItemView({ item }: { item: SiteItemDetail }) {
             <div className="mt-4 flex flex-wrap gap-1.5 lg:hidden">{item.topics.map((t) => (
                 <Link viewTransition key={t.slug} to={`/topics/${t.slug}`} className="chip">{t.name}</Link>
               ))}{item.tags.slice(0, 6).map((t) => (
-                <Link key={t} to={`/all?tag=${encodeURIComponent(t)}`} className="chip">#{t}</Link>
+                <TagLink key={t} tag={t} />
               ))}</div>
           )}{item.story && <StoryFollowups story={item.story} currentId={item.id} />}{related.length > 0 && (
             <section className="mt-8"><h2 className="mb-2 text-[14px] font-semibold text-ink">相关事件</h2><ul className="divide-y divide-line-soft">{related.map((s) => (

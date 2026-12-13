@@ -5,6 +5,7 @@ import { type FeedItemSummary, type GroupInfo, type GroupReport, type GroupRepor
 import { CATEGORY_LABELS } from "@aihot/contracts/taxonomy";
 import { ITEM_COPY } from "@aihot/site";
 import { SameEventBadge, ScoreLabel, SelectedBadge, SourceAvatar } from "../../components/ui/labels";
+import { TagLink } from "../../components/ui/TagLink";
 import { beijingTime } from "@aihot/contracts/time";
 import { QuotedLine } from "../item/MediaGallery";
 import { rememberPreview } from "../item/ArticleBody";
@@ -52,17 +53,13 @@ export const FeedItem = memo(function FeedItem({ item, group, filters, read = fa
       ) : (
         <><h3 className={`mt-1.5 line-clamp-2 text-[17px] font-[650] leading-[1.5] lg:mt-2 lg:line-clamp-none lg:leading-[1.55] ${read ? "text-ink-4" : "text-ink"}`}><IntentLink viewTransition to={`/items/${item.id}`} onClick={open} aria-label={read ? `${item.title}（已读）` : undefined} className="after:absolute after:inset-0 after:content-['']">{item.title}</IntentLink></h3>{item.summary && <p className={`mt-1 line-clamp-2 text-[14.5px] leading-[1.7] lg:mt-2 lg:line-clamp-3 lg:text-[15px] lg:leading-[1.75] ${read ? "text-ink-4" : "text-ink-3"}`}>{item.summary}</p>}</>
       )}{isX && item.x!.media.length > 0 && <MediaThumbs media={item.x!.media} className="mt-2.5" />}{isX && item.x!.quoted?.text && <QuotedLine quoted={item.x!.quoted} />}{(tags.length > 0 || (showTags && item.category)) && (
-        <div className="relative z-10 mt-2 hidden flex-wrap gap-x-2.5 gap-y-1 text-[12px] text-ink-4 lg:flex">{showTags && item.category && (
-            <Link to={`/all?category=${item.category}`} className="hover:text-accent">{CATEGORY_LABELS[item.category]}</Link>
-          )}{tags.map((t) => (
-            <Link key={t} to={`/all?tag=${encodeURIComponent(t)}`} className="hover:text-accent">#{t}</Link>
-          ))}</div>
+        <div className="relative z-10 mt-2 hidden flex-wrap gap-1.5 lg:flex">{showTags && item.category && (
+            <Link to={`/all?category=${item.category}`} className="text-[12px] text-ink-4 hover:text-accent">{CATEGORY_LABELS[item.category]}</Link>
+          )}{tags.map((t) => <TagLink key={t} tag={t} />)}</div>
       )}{/* Phones: category and the first two tags on every feed (决策 P1-2), under the reason. */}{(item.category || item.tags.length > 0) && (
-        <div className="relative z-10 mt-2 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[12px] text-ink-4 lg:hidden">{item.category && (
-            <Link to={`/all?category=${item.category}`} className="hover:text-accent">{CATEGORY_LABELS[item.category]}</Link>
-          )}{item.tags.slice(0, 2).map((t) => (
-            <Link key={t} to={`/all?tag=${encodeURIComponent(t)}`} className="hover:text-accent">#{t}</Link>
-          ))}</div>
+        <div className="relative z-10 mt-2 flex flex-wrap gap-1.5 lg:hidden">{item.category && (
+            <Link to={`/all?category=${item.category}`} className="text-[12px] text-ink-4 hover:text-accent">{CATEGORY_LABELS[item.category]}</Link>
+          )}{item.tags.slice(0, 2).map((t) => <TagLink key={t} tag={t} />)}</div>
       )}{item.sameEvent && (
         <p className="relative z-10 mt-2 line-clamp-1 text-[12.5px] text-ink-4">同主题推荐<Link viewTransition to={`/items/${item.sameEvent.id}`} className="text-ink-3 transition-colors hover:text-accent">《{item.sameEvent.title}》</Link></p>
       )}{group && showSources && (
