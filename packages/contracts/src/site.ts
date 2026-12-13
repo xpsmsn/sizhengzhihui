@@ -372,6 +372,33 @@ export interface TopicLink {
   slug: string;
   name: string;
 }
+
+/** 五育并举：一条育人线及其下的稿件 */
+export interface FiveLaneView {
+  key: string;
+  name: string;
+  note: string;
+  /** 达标的稿件总数（含未返回的） */
+  total: number;
+  items: FiveEducationItem[];
+  /** 德育不筛选，指向站内主题 */
+  topicHref: string | null;
+}
+export interface FiveEducationItem {
+  id: string;
+  title: string;
+  summary: string | null;
+  sourceName: string;
+  score: number | null;
+  at: string;
+  topic: TopicLink | null;
+}
+export interface FiveEducationResponse {
+  lanes: FiveLaneView[];
+  /** 国家层面的五育文件 */
+  policy: FiveEducationItem[];
+  updatedAt: string;
+}
 export interface Brand {
   src: string | null;
   monogram: string;

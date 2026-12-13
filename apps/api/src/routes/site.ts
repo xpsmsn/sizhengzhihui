@@ -108,6 +108,7 @@ export function registerSite(app: FastifyInstance) {
   app.get("/api/site/insights/:articleId", siteHandler(async (req, reply) => { const { articleId } = req.params as { articleId: string }; const data = await insightDetail(articleId); if (!data) return sendProblem(req, reply, { status: 404, code: "not_found", detail: "insight not found", cacheControl: "public, max-age=60" }); return sendJsonWithEtag(req, reply, data, { etagPrefix: "insight", cacheControl: "public, max-age=120, s-maxage=120" }); }));
   app.get("/api/site/tags", siteHandler(async (req, reply) => { const body: InsightTagsResponse = { items: await listInsightTags() }; return sendJsonWithEtag(req, reply, body, { etagPrefix: "insight-tags", cacheControl: "public, max-age=120, s-maxage=120" }); }));
   app.get("/api/site/tags/:tag", siteHandler(async (req, reply) => { const { tag } = req.params as { tag: string }; const body: InsightsResponse = { items: await listInsightsByTag(tag) }; return sendJsonWithEtag(req, reply, body, { etagPrefix: "insight-tag", cacheControl: "public, max-age=60, s-maxage=60" }); }));
+  app.get("/api/site/five-education", siteHandler(async (req, reply) => { const body: FiveEducationResponse = await loadFiveEducation(); return sendJsonWithEtag(req, reply, body, { etagPrefix: "five-education", cacheControl: "public, max-age=300, s-maxage=300" }); }));
   app.get("/items/:id/markdown", siteHandler(async (req, reply) => {
     const id = (req.params as { id: string }).id;
     if (!/^[a-zA-Z0-9_-]{1,80}$/.test(id)) return reply.code(404).type("text/plain; charset=utf-8").send("Not found");
@@ -152,9 +153,10 @@ export function registerFeedback(app: FastifyInstance) {
 }
 import { type FastifyInstance, type FastifyReply, type FastifyRequest } from "fastify";
 import { isCategoryKey, isChannelKey, type CategoryKey, type ChannelKey } from "@aihot/contracts/taxonomy";
-import { type InsightTagsResponse, type InsightsResponse, type ReportIndexResponse, type ReportLatestPage, type ReportNavigationResponse, type SearchSuggestions, type SiteContact } from "@aihot/contracts/site";
+import { type FiveEducationResponse, type InsightTagsResponse, type InsightsResponse, type ReportIndexResponse, type ReportLatestPage, type ReportNavigationResponse, type SearchSuggestions, type SiteContact } from "@aihot/contracts/site";
 import { InvalidCursorError } from "@aihot/backend/lib/text";
 import { exportMarkdown, insightDetail, itemAvailability, listInsightTags, listInsights, listInsightsByTag, loadItemDetail } from "@aihot/backend/publication/detail";
+import { loadFiveEducation } from "@aihot/backend/publication/five-education";
 import { SearchBusyError, loadPool } from "@aihot/backend/publication/pool";
 import { loadTimeline } from "@aihot/backend/publication/timeline";
 import { loadGroupReports, loadHot, loadStoryDetail, loadStoryFollowups, resolveStory } from "@aihot/backend/publication/stories";

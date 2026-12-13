@@ -22,6 +22,7 @@ const SECTIONS: Array<{ title: string; items: NavItem[] }> = [
       { to: "/hot", label: "近期关注", icon: IconFlame },
       { to: "/insights", label: "政策解读", icon: IconDoc },
       { to: "/topics", label: "主题", icon: IconGrid },
+      { to: "/five-education", label: "五育并举", icon: IconHeart },
       { to: "/starred", label: "收藏", icon: IconBookmark },
     ],
   },
