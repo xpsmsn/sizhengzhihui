@@ -1,19 +1,20 @@
-// 五育并举专题：德智体美劳分开看，每条线一份清单。
-// 五育是校长层面的工作框架，横跨多个主题，所以单列成页，不并入主题导航。
+// 五育并举：主题体系里的一个主题，页面内部按德智体美劳五条线分开看。
+// 主题身份（名称、定义、所属分组）由后端从 topics.json 带过来，与其他主题页保持一致。
 import { Link, useLoaderData } from "react-router";
 import type { Route } from "./+types/five-education";
 import type { FiveEducationItem, FiveEducationResponse } from "@aihot/contracts/site";
 import { SITE } from "@aihot/site";
 import { cachedPage, loadOr404 } from "../lib/api.server";
 import { pageReuse } from "../lib/page-reuse";
-import { pageMeta } from "../lib/seo";
-import { AsideCard, EmptyState, ReadingLayout } from "../components/ui/Page";
+import { breadcrumbLd, pageMeta } from "../lib/seo";
+import { AsideCard, ReadingLayout } from "../components/ui/Page";
 import { Kicker } from "../components/ui/labels";
-import { IconArrowRight, IconChevronRight } from "../components/icons";
+import { IconArrowLeft, IconArrowRight, IconChevronRight } from "../components/icons";
 import { monthDay } from "../lib/format";
+import { PhoneBar } from "../components/shell/PhoneBar";
 import type { Screen } from "../components/shell/nav";
 
-export const handle: Screen = { tab: "topics", name: "五育并举" };
+export const handle: Screen = { tab: "topics", home: "topics", name: "五育并举" };
 export { pageHeaders as headers } from "../lib/api.server";
 export const { clientLoader, shouldRevalidate } = pageReuse<typeof loader>();
 
@@ -22,16 +23,24 @@ export async function loader({ request }: Route.LoaderArgs) {
   return cachedPage(300, { data });
 }
 
-export function meta({ location }: Route.MetaArgs) {
+export function meta({ location, loaderData }: Route.MetaArgs) {
+  const topic = loaderData?.data.topic;
   return pageMeta({
-    title: "五育并举",
-    description: `${SITE.name} 按德育、智育、体育、美育、劳动教育五条线整理的育人动态。`,
+    title: `${topic?.name ?? "五育并举"} 最新动态与做法`,
+    description: topic?.definition || `${SITE.name} 按德育、智育、体育、美育、劳动教育五条线整理的育人动态。`,
     path: location.pathname,
+    image: `/og/topics/five-education.png`,
+    jsonLd: breadcrumbLd([
+      { name: SITE.name, path: "/" },
+      { name: "主题", path: "/topics" },
+      { name: topic?.name ?? "五育并举", path: "/topics/five-education" },
+    ]),
   });
 }
 
 export default function FiveEducation() {
   const { data } = useLoaderData<typeof loader>();
+  const { topic } = data;
   const total = data.lanes.reduce((n, l) => n + l.total, 0) + data.policy.length;
   const aside = (
     <AsideCard title="怎么读">
@@ -42,10 +51,13 @@ export default function FiveEducation() {
   );
   return (
     <ReadingLayout aside={aside}>
-      <header className="mb-5">
-        <Kicker>育人框架</Kicker>
-        <h1 className="mt-2 text-[26px] font-semibold leading-[1.28] text-ink lg:text-[30px]">五育并举</h1>
-        <p className="mt-2 text-[13.5px] leading-[1.8] text-ink-3">德育、智育、体育、美育、劳动教育，分开看每条线在做什么。共 <span className="num font-semibold text-ink-2">{total}</span> 篇相关动态。</p>
+      <PhoneBar back={{ to: "/topics", label: "全部主题" }} title={topic.name} />
+      <Link to="/topics" className="hidden items-center gap-1.5 py-2 text-[13px] text-ink-3 transition-colors hover:text-accent lg:inline-flex"><IconArrowLeft size={14} /> 返回全部主题</Link>
+      <header className="mb-5 pt-3 lg:pt-1">
+        <Kicker>{topic.groupName}</Kicker>
+        <h1 data-page-title="" className="mt-2 text-[24px] font-bold leading-[1.3] tracking-[-0.01em] text-ink lg:text-[26px]">{topic.name}</h1>
+        <p className="mt-1.5 max-w-[760px] text-pretty text-[13.5px] leading-relaxed text-ink-3">{topic.definition}</p>
+        <p className="mt-3 text-[12.5px] text-ink-4">共 <span className="num font-semibold text-ink-2">{total}</span> 篇相关动态，按五条线分开看。</p>
       </header>
 
       <nav aria-label="五育" className="-mx-4 mb-6 flex gap-1.5 overflow-x-auto px-4 pb-1 [scrollbar-width:none] sm:mx-0 sm:mb-6 sm:grid sm:grid-cols-5 sm:gap-2 sm:overflow-visible sm:px-0 sm:pb-0">
@@ -98,10 +110,6 @@ export default function FiveEducation() {
           )}
         </section>
       ))}
-
-      <footer className="mt-4 border-t border-line pt-4 text-[12px] leading-[1.75] text-ink-4">
-        这一页跟着采集持续补充。体育、美育、劳动教育的专项信源正在增加，内容会逐步变厚。
-      </footer>
     </ReadingLayout>
   );
 }

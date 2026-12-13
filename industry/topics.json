@@ -8,7 +8,7 @@
     {
       "key": "sizheng",
       "name": "思政主线",
-      "blurb": "思政课、三全育人与一站式社区，追踪立德树人核心任务的部署与做法"
+      "blurb": "思政课、三全育人、一站式社区与五育并举，追踪立德树人核心任务的部署与做法"
     },
     {
       "key": "growth",
@@ -63,6 +63,15 @@
       "group": "sizheng",
       "tags": ["一站式学生社区"],
       "definition": "一站式学生社区综合管理模式：社区育人、队伍进驻、服务下沉、数智社区、党建引领社区治理的做法。"
+    },
+    {
+      "slug": "five-education",
+      "name": "五育并举",
+      "group": "sizheng",
+      "rules": "five-education",
+      "singlePage": true,
+      "tags": [],
+      "definition": "德智体美劳全面培养：体育课程与体质健康、美育与艺术实践、劳动教育与耕读、科学素养与基础学科，以及国家层面的五育部署。德育覆盖站内主体内容，指向思政课与日常思政主题。"
     },
     {
       "slug": "career-employment",

@@ -397,6 +397,8 @@ export interface FiveEducationResponse {
   lanes: FiveLaneView[];
   /** 国家层面的五育文件 */
   policy: FiveEducationItem[];
+  /** 这一页在主题体系里的身份，用于主题页头部与面包屑 */
+  topic: TopicLink & { definition: string; groupName: string };
   updatedAt: string;
 }
 export interface Brand {

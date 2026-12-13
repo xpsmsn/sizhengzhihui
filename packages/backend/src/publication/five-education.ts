@@ -5,12 +5,12 @@
 // 口径是"全部公开动态"（与主题页一致），不是精选——五育的稿子很多是学院做法，评分不高，
 // 只取精选会漏掉大半。德育不做事后筛选：站内主体内容本身就是德育，页面改为指向现有主题。
 import type { FiveEducationItem, FiveEducationResponse, FiveLaneView, TopicLink } from "@aihot/contracts/site";
-import { FIVE_LANES, FIVE_POLICY } from "@aihot/industry/five-education";
+import { FIVE_LANES, FIVE_POLICY, FIVE_TOPIC } from "@aihot/industry/five-education";
 import { titleSimilar } from "@aihot/industry/merge";
 import { TOPIC_TAGS } from "@aihot/industry/taxonomy";
 import { sql } from "../db.ts";
 import { listedCondition, publicSourceName } from "./scope.ts";
-import { TOPICS } from "./topics.ts";
+import { TOPIC_GROUPS, TOPICS, findTopic } from "./topics.ts";
 
 interface Row {
   id: string;
@@ -89,5 +89,13 @@ export async function loadFiveEducation(now = new Date()): Promise<FiveEducation
 
   const policy = policyRows.slice(0, POLICY_LIMIT).map(toItem);
 
-  return { lanes, policy, updatedAt: now.toISOString() };
+  const self = findTopic(FIVE_TOPIC.slug);
+  const topic = {
+    slug: FIVE_TOPIC.slug,
+    name: self?.name ?? "五育并举",
+    definition: self?.definition ?? "",
+    groupName: TOPIC_GROUPS.find((g) => g.key === self?.group)?.name ?? "",
+  };
+
+  return { lanes, policy, topic, updatedAt: now.toISOString() };
 }

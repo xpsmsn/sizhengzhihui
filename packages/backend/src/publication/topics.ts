@@ -12,6 +12,7 @@ import type {
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { REPO_ROOT } from "../config.ts";
+import { FIVE_TOPIC } from "@aihot/industry/five-education";
 import { sql } from "../db.ts";
 import { ENTITIES } from "../editorial/writing.ts";
 import { cached } from "../lib/cache.ts";
@@ -26,14 +27,21 @@ export interface Topic {
   entityId: string | null;
   tags: string[];
   pattern: string | null;
+  /** 自定义成员规则：标题正则与排除正则，来自行业配置，不再看标签 */
+  regex: string | null;
+  ban: string | null;
+  /** 单页主题：页内自有分组，不按时间分页，sitemap 也只出主路径 */
+  singlePage: boolean;
   aliases: string[];
 }
 interface TopicFile {
   groups: TopicGroup[];
   topics: Array<{
-    slug: string; name: string; group: TopicGroupKey; entityId?: string; aliases?: string[]; tags?: string[]; definition: string;
+    slug: string; name: string; group: TopicGroupKey; entityId?: string; aliases?: string[]; tags?: string[]; rules?: string; singlePage?: boolean; definition: string;
   }>;
 }
+/** 需要按规则而不是按标签归类的主题。规则本身在行业包里，这里只做引用。 */
+const TOPIC_RULES: Record<string, { regex: string; ban: string }> = { [FIVE_TOPIC.slug]: FIVE_TOPIC };
 const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const nameParts = (name: string) => name.split("/").map((s) => s.trim()).filter(Boolean);
 function titlePattern(name: string, entityId: string): string {
@@ -43,7 +51,10 @@ function titlePattern(name: string, entityId: string): string {
 }
 const file = JSON.parse(readFileSync(path.join(REPO_ROOT, "industry/topics.json"), "utf8")) as TopicFile;
 export const TOPIC_GROUPS: TopicGroup[] = file.groups;
-export const TOPICS: Topic[] = file.topics.map((t) => ({ slug: t.slug, name: t.name, group: t.group, definition: t.definition, entityId: t.entityId ?? null, tags: t.entityId ? [`entity:${t.entityId}`] : (t.tags ?? []), pattern: t.entityId ? titlePattern(t.name, t.entityId) : null, aliases: t.entityId ? [t.slug, t.name, ...nameParts(t.name), ...(t.aliases ?? [])] : [], }));
+export const TOPICS: Topic[] = file.topics.map((t) => {
+  const rules = t.rules ? TOPIC_RULES[t.rules] ?? null : null;
+  return { slug: t.slug, name: t.name, group: t.group, definition: t.definition, entityId: t.entityId ?? null, tags: t.entityId ? [`entity:${t.entityId}`] : (t.tags ?? []), pattern: t.entityId ? titlePattern(t.name, t.entityId) : null, regex: rules?.regex ?? null, ban: rules?.ban ?? null, singlePage: t.singlePage === true, aliases: t.entityId ? [t.slug, t.name, ...nameParts(t.name), ...(t.aliases ?? [])] : [] };
+});
 const BY_SLUG = new Map(TOPICS.map((t, position) => [t.slug, { topic: t, position }]));
 export function findTopic(slug: string): Topic | null {
   return BY_SLUG.get(slug)?.topic ?? null;
@@ -55,20 +66,25 @@ export function topicLinks(slugs: string[]): TopicLink[] {
 export function topicBrowseLinks() {
   return TOPICS.map(({ slug, name, group }) => ({ slug, name, group }));
 }
-function topicMatch(tags: ReturnType<typeof sql>, pattern: ReturnType<typeof sql>) {
-  return sql`p.tags && ${tags} AND (${pattern} IS NULL OR p.title ~* ${pattern} OR coalesce(p.original_title, '') ~* ${pattern}
-    OR (SELECT count(*) FROM unnest(p.tags) AS e(tag) WHERE e.tag LIKE 'entity:%') = 1)`;
+function topicMatch(tags: ReturnType<typeof sql>, pattern: ReturnType<typeof sql>, regex: ReturnType<typeof sql>, ban: ReturnType<typeof sql>) {
+  return sql`((${regex} IS NOT NULL)
+      AND (p.title ~* ${regex} OR coalesce(p.original_title, '') ~* ${regex})
+      AND (${ban} IS NULL OR (p.title !~* ${ban} AND coalesce(p.original_title, '') !~* ${ban})))
+    OR ((${regex} IS NULL) AND p.tags && ${tags} AND (${pattern} IS NULL OR p.title ~* ${pattern} OR coalesce(p.original_title, '') ~* ${pattern}
+      OR (SELECT count(*) FROM unnest(p.tags) AS e(tag) WHERE e.tag LIKE 'entity:%') = 1))`;
 }
 export function topicMembership(topics: Topic[] = TOPICS) {
-  const rows = topics.map((t) => ({ slug: t.slug, tags: t.tags, pattern: t.pattern, position: position(t.slug) }));
+  const rows = topics.map((t) => ({ slug: t.slug, tags: t.tags, pattern: t.pattern, regex: t.regex, ban: t.ban, position: position(t.slug) }));
   return sql`ARRAY(
-    SELECT t.slug FROM jsonb_to_recordset(${sql.json(rows)}::jsonb) AS t(slug text, tags text[], pattern text, position int)
-    WHERE ${topicMatch(sql`t.tags`, sql`t.pattern`)}
+    SELECT t.slug FROM jsonb_to_recordset(${sql.json(rows)}::jsonb) AS t(slug text, tags text[], pattern text, regex text, ban text, position int)
+    WHERE ${topicMatch(sql`t.tags`, sql`t.pattern`, sql`t.regex`, sql`t.ban`)}
     ORDER BY t.position)`;
 }
 function inTopic(t: Topic) {
   const pattern: ReturnType<typeof sql> = t.pattern === null ? sql`NULL::text` : sql`${t.pattern}::text`;
-  return topicMatch(sql`${t.tags}::text[]`, pattern);
+  const regex: ReturnType<typeof sql> = t.regex === null ? sql`NULL::text` : sql`${t.regex}::text`;
+  const ban: ReturnType<typeof sql> = t.ban === null ? sql`NULL::text` : sql`${t.ban}::text`;
+  return topicMatch(sql`${t.tags}::text[]`, pattern, regex, ban);
 }
 export interface TopicMember {
   id: string;
@@ -188,7 +204,7 @@ export interface TopicCount {
 }
 export async function topicPageCounts(now?: Date): Promise<TopicCount[]> {
   const index = await topicIndex(now);
-  return TOPICS.map((t) => { const seats = index.bySlug.get(t.slug)!; return { slug: t.slug, pages: Math.max(1, Math.ceil(seats.length / TOPIC_PAGE_SIZE)), indexable: isIndexable(seats.length, recentCount(seats, index.at)), changedAt: seats.reduce<Date | null>((m, s) => (!m || s.released > m ? s.released : m), null), }; });
+  return TOPICS.map((t) => { const seats = index.bySlug.get(t.slug)!; const pages = t.singlePage ? 1 : Math.max(1, Math.ceil(seats.length / TOPIC_PAGE_SIZE)); return { slug: t.slug, pages, indexable: isIndexable(seats.length, recentCount(seats, index.at)), changedAt: seats.reduce<Date | null>((m, s) => (!m || s.released > m ? s.released : m), null), }; });
 }
 export async function loadTopicPage(slug: string, page: number, now?: Date): Promise<TopicPage | null> {
   const topic = findTopic(slug);
