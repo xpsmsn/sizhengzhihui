@@ -39,7 +39,7 @@ export const ITEM_COPY = {
   showScore: true,
   readingModes: {
     "full-text": "全文在站内",
-    excerpt: "站内可节选",
+    excerpt: "节选可读",
     summary: "仅摘要预览",
   } as Record<string, string>,
   reading: { digestLabel: "AI 导读", digestNote: "AI 生成，仅供快速了解", pointsLabel: "要点速览", pointsNote: "由 AI 根据原文提炼改写", quoteLabel: "原文关键表述", quoteNote: "仅供介绍与导读", clueLabel: "原文线索", clueNote: "以下为原文基本信息", endMark: "以上为要点速览", endMarkExcerpt: "以上为原文节选", },

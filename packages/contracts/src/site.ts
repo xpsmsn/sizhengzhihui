@@ -108,6 +108,7 @@ export interface InsightView {
   background: string;
   pointCount: number;
   tags: string[];
+  topic: string | null;
   generatedAt: string;
 }
 export interface InsightsResponse {

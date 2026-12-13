@@ -4,6 +4,7 @@
 // 由定时任务 reports.insights 驱动，扫描“已精选、达到评分线、其事件还没有本版解读”的条目；版本升级时重建。
 import { z } from "zod";
 import type { InsightCover, InsightDetail, InsightRelated, InsightView } from "@aihot/contracts/site";
+import { TOPIC_TAGS } from "@aihot/industry/taxonomy";
 import { sql } from "../db.ts";
 import { promptText, promptVersion } from "../editorial/writing.ts";
 import { modelFor } from "../editorial/models.ts";
@@ -181,15 +182,19 @@ interface InsightRow {
   url: string | null;
   discovered_at: Date | null;
   published_at: Date | null;
+  p_tags: string[] | null;
 }
 function toView(r: InsightRow): InsightView {
-  return { articleId: r.article_id, title: r.title, sourceName: r.source_name, score: r.score, tldr: r.tldr, background: r.background, pointCount: (r.key_points ?? []).length, tags: r.tags ?? [], generatedAt: r.generated_at.toISOString(), };
+  // 归并键取原始文章上唯一的规范化主题标签，而不是解读自带的自由标签（后者随模型输出不稳定）。
+  const topic = (r.p_tags ?? []).find((t) => (TOPIC_TAGS as readonly string[]).includes(t)) ?? null;
+  return { articleId: r.article_id, title: r.title, sourceName: r.source_name, score: r.score, tldr: r.tldr, background: r.background, pointCount: (r.key_points ?? []).length, tags: r.tags ?? [], topic, generatedAt: r.generated_at.toISOString(), };
 }
-const ROW_COLUMNS = sql`i.article_id, i.fact_id, i.title, i.source_name, i.score, i.tldr, i.background, i.key_points, i.significance, i.quote, i.implications, i.questions, i.tags, i.generated_at, a.url, a.discovered_at, a.published_at`;
+const ROW_COLUMNS = sql`i.article_id, i.fact_id, i.title, i.source_name, i.score, i.tldr, i.background, i.key_points, i.significance, i.quote, i.implications, i.questions, i.tags, i.generated_at, a.url, a.discovered_at, a.published_at, p.tags AS p_tags`;
 export async function listInsights(limit = 30): Promise<InsightView[]> {
   const rows = await sql<InsightRow[]>`
     SELECT ${ROW_COLUMNS}
     FROM insights i LEFT JOIN articles a ON a.id = i.article_id
+    LEFT JOIN publications p ON p.article_id = i.article_id
     ORDER BY coalesce(a.published_at, a.discovered_at) DESC NULLS LAST, i.generated_at DESC LIMIT ${limit}`;
   return rows.map(toView);
 }
@@ -203,6 +208,7 @@ export async function listInsightsByTag(tag: string, limit = 50): Promise<Insigh
   const rows = await sql<InsightRow[]>`
     SELECT ${ROW_COLUMNS}
     FROM insights i LEFT JOIN articles a ON a.id = i.article_id
+    LEFT JOIN publications p ON p.article_id = i.article_id
     WHERE i.tags @> ${sql.json([tag])}
     ORDER BY coalesce(a.published_at, a.discovered_at) DESC NULLS LAST, i.generated_at DESC LIMIT ${limit}`;
   return rows.map(toView);
@@ -245,6 +251,7 @@ export async function insightDetail(articleId: string): Promise<InsightDetail | 
   const [r] = await sql<InsightRow[]>`
     SELECT ${ROW_COLUMNS}
     FROM insights i LEFT JOIN articles a ON a.id = i.article_id
+    LEFT JOIN publications p ON p.article_id = i.article_id
     WHERE i.article_id = ${articleId}`;
   if (!r) return null;
   const [cover, related] = await Promise.all([
@@ -262,4 +269,4 @@ export async function insightDetail(articleId: string): Promise<InsightDetail | 
     related,
     originalUrl: r.url ?? "",
   };
-}
+}
