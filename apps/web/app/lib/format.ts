@@ -28,20 +28,26 @@ export function fullDateTime(iso: string): string {
 }
 
 export function monthDayTime(iso: string): string {
-  return `${monthDay(beijingDate(iso))} ${beijingTime(iso)}`;
+  const time = beijingTime(iso);
+  // A Beijing-midnight anchor carries no real clock (day-only or legacy rows), so show the date alone.
+  return time === "00:00" ? monthDay(beijingDate(iso)) : `${monthDay(beijingDate(iso))} ${time}`;
 }
 
 /**
  * The clock shown for a list slot. A source that printed only a date (precision is YYYY-MM-DD) has no
- * time of day, so the slot shows 无时刻 instead of a made-up 00:00. When the precision is unknown and
- * the anchor sits exactly at Beijing midnight, the midnight is not a claim about the time of day
- * either (legacy rows land there), so it shows 无时刻 as well (改版决策 F).
+ * time of day, so text is null instead of a made-up 00:00. When the precision is unknown and the
+ * anchor sits exactly at Beijing midnight, the midnight is not a claim about the time of day either
+ * (legacy rows land there), so text is null as well. Callers keep the slot's layout but render no
+ * clock words, and title still explains why on hover.
  */
-export function slotClock(at: string, precision: string | null | undefined): { text: string; title?: string } {
-  if (precision) {
-    return precision.length === 10 ? { text: "无时刻", title: "原文只标了日期，没有时刻" } : { text: beijingTime(at) };
+export function slotClock(at: string, precision: string | null | undefined): { text: string | null; title?: string } {
+  const time = beijingTime(at);
+  // Any anchor on Beijing midnight carries no real clock (day-only precision, a full timestamp that
+  // still lands on midnight, or legacy rows): render no clock. precision only refines the hover text.
+  if (time === "00:00") {
+    return { text: null, title: precision?.length === 10 ? "原文只标了日期，没有时刻" : "原文未标注时刻" };
   }
-  return beijingTime(at) === "00:00" ? { text: "无时刻", title: "原文未标注时刻" } : { text: beijingTime(at) };
+  return { text: time };
 }
 
 export function sourceInitial(name: string): string {

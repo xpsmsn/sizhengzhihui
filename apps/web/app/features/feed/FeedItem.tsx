@@ -43,7 +43,7 @@ export const FeedItem = memo(function FeedItem({ item, group, filters, read = fa
   const showSources = !!group && (group.additionalSourceCount > 0 || group.reportCount > 1);
   const tags = showTags ? item.tags.slice(0, 3) : [];
   return (
-    <article className="relative min-w-0 lg:card lg:card-hover lg:px-[18px] lg:pb-[14px] lg:pt-[15px]" data-item-id={item.id}><header className="flex min-h-[22px] items-center gap-1.5 text-[12.5px] leading-[18px] text-ink-4 lg:min-h-[18px] lg:gap-2"><SourceLine item={item} className="text-ink-4" />{/* Read is never colour alone: the word "已读" marks it for everyone (决策 P0-6). */}{read && <span className="shrink-0 rounded-full bg-bg-sunk px-1.5 text-[12px] leading-4 text-read-mark">已读</span>}{at && (
+    <article className="relative min-w-0 lg:card lg:card-hover lg:px-[18px] lg:pb-[14px] lg:pt-[15px]" data-item-id={item.id}><header className="flex min-h-[22px] items-center gap-1.5 text-[12.5px] leading-[18px] text-ink-4 lg:min-h-[18px] lg:gap-2"><SourceLine item={item} className="text-ink-4" />{/* Read is never colour alone: the word "已读" marks it for everyone (决策 P0-6). */}{read && <span className="shrink-0 rounded-full bg-bg-sunk px-1.5 text-[12px] leading-4 text-read-mark">已读</span>}{at && (clock?.text || clockMark) && (
           <time dateTime={at} title={clockTitle} className="mono shrink-0 text-[12px] lg:hidden">· {clock?.text}{clockMark}</time>
         )}{item.selected && (
           <span className="hidden lg:inline-flex">{item.sameEvent ? <SameEventBadge /> : <SelectedBadge />}</span>
