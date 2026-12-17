@@ -56,6 +56,9 @@ export const BatchSchema = z.object({
 });
 export const PairSchema = z.object({ a: z.string().max(400).catch(""), b: z.string().max(400).catch(""), relation: RelationSchema, difference: z.string().max(400).catch(""), confidence: z.number().min(0).max(1), });
 export const SignalSchema = z.object({ decisions: z.array(z.object({ id: z.string().regex(/^C[1-9]\d*$/), relation: RelationSchema, confidence: z.number().min(0).max(1) })), });
+// 归组只需要看清"这次发生做了什么"，证据给到核心段落即可；同一篇原文在多个候选里重复出现时，
+// 每多一份 6000 字就多付一次输入。
+const EVIDENCE_CHARS = 3_000;
 function when(at: Date | null): string {
   return at ? `${beijingDate(at)} ${beijingTime(at)}` : "未知";
 }
@@ -70,7 +73,7 @@ export function describeReport(r: ReportView, label: string, extra = "", summary
     f && (f.subject || f.action || f.object)
       ? `事实要素：主体=${f.subject || "?"}；动作=${f.action || "?"}；对象=${f.object || "?"}；日期=${f.occurredAt || "未知"}`
       : null,
-    r.sourceText ? `【原文证据】\n${r.sourceText.slice(0, 6000)}\n【原文证据结束】` : null,
+    r.sourceText ? `【原文证据】\n${r.sourceText.slice(0, EVIDENCE_CHARS)}\n【原文证据结束】` : null,
   ]
     .filter(Boolean)
     .join("\n");
@@ -86,8 +89,8 @@ export function batchUser(query: ReportView, cands: CandidateView[], queryLabel 
     ].filter(Boolean).join("\n"))
     .join("\n\n");
   const background = reading.map(({ report, sourceText }, i) => [
-    describeReport(report, `已公开精选阅读背景 R${i + 1}`, "（只比较信息覆盖，不是事实候选）", 2000),
-    sourceText ? `【该已选报道的原文证据】\n${sourceText.slice(0, 6000)}\n【原文证据结束】` : null,
+    describeReport(report, `已公开精选阅读背景 R${i + 1}`, "（只比较信息覆盖，不是事实候选）", 1500),
+    sourceText ? `【该已选报道的原文证据】\n${sourceText.slice(0, EVIDENCE_CHARS)}\n【原文证据结束】` : null,
   ].filter(Boolean).join("\n")).join("\n\n");
   return `${describeReport(query, queryLabel)}\n\n${list}${background ? `\n\n${background}` : ""}\n\n${queryLabel}与每个候选的关系是什么？${background ? "同时比较所有已公开精选内容，判断新增价值；无事实候选时 decisions=[]。" : ""}`;
 }
@@ -140,4 +143,5 @@ export function lexicalSimilarity(a: string, b: string): number {
   let inter = 0;
   for (const x of g) if (h.has(x)) inter++;
   return inter / Math.min(g.size, h.size);
-}
+}
+

@@ -56,7 +56,6 @@ export async function modelsOverview(days = 7): Promise<BeforeJson<AdminModels>>
     label: c.label,
     env: c.env,
     defaultModel: c.default,
-    vision: !!c.vision,
     current: sources[key]!,
     usage: usage
       .filter((u) => c.purposes.includes(u.purpose))
@@ -72,7 +71,6 @@ export async function switchModel(capability: string, model: string | null, reas
   if (model !== null) {
     const spec = MODELS[model];
     if (!spec) throw Object.assign(new Error("unknown model"), { statusCode: 400 });
-    if (!capabilityAcceptsModel(c, spec)) throw Object.assign(new Error("this capability needs a vision model"), { statusCode: 400 });
   }
   const before = (await modelSources())[capability];
   if (model === null) await sql`DELETE FROM settings WHERE key = ${`models.${capability}`}`;
@@ -96,7 +94,7 @@ export async function navCounts(): Promise<AdminNavCounts> {
 }
 import type { AdminModels, AdminNavCounts, BeforeJson } from "@aihot/contracts/admin";
 import { sql } from "../db.ts";
-import { capabilities, capabilityAcceptsModel, invalidateModelCache, modelSources } from "../editorial/models.ts";
+import { capabilities, invalidateModelCache, modelSources } from "../editorial/models.ts";
 import { MODELS } from "../providers/llm.ts";
 import { audit } from "../audit.ts";
 import { serverModules } from "../modules.ts";

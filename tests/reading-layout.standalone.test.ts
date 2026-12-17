@@ -23,17 +23,18 @@ function read(relative: string): string {
   }
   return out;
 }
-const ITEM_PAGE = ["apps/web/app/routes/item.tsx", "apps/web/app/routes/item-original.tsx", ...files("apps/web/app/features/item").filter((f) => !f.endsWith("PosterSheet.tsx"))];
+// 阅读页的组件已合并进 features/item.tsx，不再按目录拆分。
+const ITEM_PAGE = ["apps/web/app/routes/item.tsx", "apps/web/app/routes/item-original.tsx", "apps/web/app/features/item.tsx"];
 test("the reading page has one way out, and the two ways that exist never show together", () => {
   const links = ITEM_PAGE.flatMap((file) => {
     const text = read(file); return [...text.matchAll(/href=\{(?:item\.links\.original|url)\}/g)].map((m) => ({ file, href: m[0] }));
   });
-  const where = links.map((l) => l.file).sort(); assert.deepEqual(where, [ "apps/web/app/features/item/reading/ContinueCard.tsx", "apps/web/app/features/item/reading/ReadingHead.tsx", ], "打开原文的链接只在文末的卡与标题下的轻量外链两处");
-  const route = read("apps/web/app/routes/item.tsx"); assert.match(route, /!fullText && \(\s*<ContinueCard/, "文末的卡只在没有全文时出现"); const head = read("apps/web/app/features/item/reading/ReadingHead.tsx");
+  const where = links.map((l) => l.file).sort(); assert.deepEqual(where, [ "apps/web/app/features/item.tsx", "apps/web/app/features/item.tsx", ], "打开原文的链接只在文末的卡与标题下的轻量外链两处");
+  const route = read("apps/web/app/routes/item.tsx"); assert.match(route, /!fullText && \(\s*<ContinueCard/, "文末的卡只在没有全文时出现"); const head = read("apps/web/app/features/item.tsx");
   assert.match(head, /fullText && \(\s*<a href=\{item\.links\.original\}/, "标题下的外链只在有全文时出现");
 });
 test("the phone toolbar no longer offers 原文, and the page's foot no longer links the source", () => {
-  const tools = read("apps/web/app/features/item/ReaderTools.tsx"); assert.ok(!tools.includes('label="原文"'), "底栏不再有原文项"); assert.ok(!tools.includes("IconExternal"), "底栏不再有外链图标"); const route = read("apps/web/app/routes/item.tsx");
+  const tools = read("apps/web/app/features/item.tsx"); assert.ok(!tools.includes('label="原文"'), "底栏不再有原文项"); assert.ok(!tools.includes("IconExternal"), "底栏不再有外链图标"); const route = read("apps/web/app/routes/item.tsx");
   assert.ok(!route.includes("来源："), "正文末尾的来源行没有了（来源与作者在 LegalNote 里）");
 });
 test("the quote of an original stays out of every machine exit", () => {

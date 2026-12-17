@@ -21,6 +21,9 @@ fontsource-noto-sans-sc-*.tgz
 recount-rollback-*.json
 test-full.log
 .wpscomate/
+.sandbox-bg/
+.superpowers/
+docs/superpowers/
 
 # 过程产物（会话工作区与部署包，不入库）
 .scratch/

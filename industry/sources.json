@@ -43,7 +43,8 @@
       "interval_minutes": 120,
       "tags": ["官方", "政策文件"],
       "site_fulltext": false,
-      "syndicate_fulltext": false
+      "syndicate_fulltext": false,
+      "enabled": false
     },
     {
       "id": "szw-zcwj-xkjxtx",
@@ -65,7 +66,8 @@
       "interval_minutes": 120,
       "tags": ["官方", "政策文件"],
       "site_fulltext": false,
-      "syndicate_fulltext": false
+      "syndicate_fulltext": false,
+      "enabled": false
     },
     {
       "id": "szw-zcwj-rcjytx",
@@ -87,7 +89,8 @@
       "interval_minutes": 120,
       "tags": ["官方", "政策文件"],
       "site_fulltext": false,
-      "syndicate_fulltext": false
+      "syndicate_fulltext": false,
+      "enabled": false
     },
     {
       "id": "szw-zcwj-glfwtx",
@@ -109,7 +112,8 @@
       "interval_minutes": 120,
       "tags": ["官方", "政策文件"],
       "site_fulltext": false,
-      "syndicate_fulltext": false
+      "syndicate_fulltext": false,
+      "enabled": false
     },
     {
       "id": "szw-zcwj-aqwdtx",
@@ -131,7 +135,8 @@
       "interval_minutes": 120,
       "tags": ["官方", "政策文件"],
       "site_fulltext": false,
-      "syndicate_fulltext": false
+      "syndicate_fulltext": false,
+      "enabled": false
     },
     {
       "id": "szw-zcwj-dwjstx",
@@ -153,7 +158,8 @@
       "interval_minutes": 120,
       "tags": ["官方", "政策文件"],
       "site_fulltext": false,
-      "syndicate_fulltext": false
+      "syndicate_fulltext": false,
+      "enabled": false
     },
     {
       "id": "szw-zcwj-plddtx",
@@ -175,7 +181,8 @@
       "interval_minutes": 120,
       "tags": ["官方", "政策文件"],
       "site_fulltext": false,
-      "syndicate_fulltext": false
+      "syndicate_fulltext": false,
+      "enabled": false
     },
     {
       "id": "szw-gzdt-qg",
@@ -197,7 +204,8 @@
       "interval_minutes": 120,
       "tags": ["官方", "高校动态"],
       "site_fulltext": false,
-      "syndicate_fulltext": false
+      "syndicate_fulltext": false,
+      "enabled": false
     },
     {
       "id": "szw-gzdt-sj",
@@ -219,7 +227,8 @@
       "interval_minutes": 120,
       "tags": ["官方", "高校动态"],
       "site_fulltext": false,
-      "syndicate_fulltext": false
+      "syndicate_fulltext": false,
+      "enabled": false
     },
     {
       "id": "szw-gzdt-yx",
@@ -241,7 +250,8 @@
       "interval_minutes": 120,
       "tags": ["官方", "高校动态"],
       "site_fulltext": false,
-      "syndicate_fulltext": false
+      "syndicate_fulltext": false,
+      "enabled": false
     },
     {
       "id": "szw-gzdt-zxlb",
@@ -263,7 +273,8 @@
       "interval_minutes": 120,
       "tags": ["官方", "高校动态"],
       "site_fulltext": false,
-      "syndicate_fulltext": false
+      "syndicate_fulltext": false,
+      "enabled": false
     },
     {
       "id": "szw-dxjy-gzal",
@@ -285,7 +296,8 @@
       "interval_minutes": 120,
       "tags": ["官方", "大学教育", "工作案例"],
       "site_fulltext": false,
-      "syndicate_fulltext": false
+      "syndicate_fulltext": false,
+      "enabled": false
     },
     {
       "id": "szw-dxjy-llsk",
@@ -307,7 +319,8 @@
       "interval_minutes": 120,
       "tags": ["官方", "大学教育", "理论思考"],
       "site_fulltext": false,
-      "syndicate_fulltext": false
+      "syndicate_fulltext": false,
+      "enabled": false
     },
     {
       "id": "szw-dxjy-yzsxssq",
@@ -329,7 +342,8 @@
       "interval_minutes": 120,
       "tags": ["官方", "大学教育", "一站式社区"],
       "site_fulltext": false,
-      "syndicate_fulltext": false
+      "syndicate_fulltext": false,
+      "enabled": false
     },
     {
       "id": "szw-dxjy-xyaq",
@@ -351,7 +365,8 @@
       "interval_minutes": 120,
       "tags": ["官方", "大学教育", "平安校园"],
       "site_fulltext": false,
-      "syndicate_fulltext": false
+      "syndicate_fulltext": false,
+      "enabled": false
     },
     {
       "id": "szw-dxjy-yyyp",
@@ -373,7 +388,8 @@
       "interval_minutes": 120,
       "tags": ["官方", "大学教育", "一院一品"],
       "site_fulltext": false,
-      "syndicate_fulltext": false
+      "syndicate_fulltext": false,
+      "enabled": false
     },
     {
       "id": "yrh-tzgg",
@@ -395,7 +411,8 @@
       "interval_minutes": 180,
       "tags": ["官方", "通知公告"],
       "site_fulltext": false,
-      "syndicate_fulltext": false
+      "syndicate_fulltext": false,
+      "enabled": false
     },
     {
       "id": "moe-shizheng",
@@ -549,7 +566,8 @@
       "interval_minutes": 180,
       "tags": ["官方", "青年"],
       "site_fulltext": false,
-      "syndicate_fulltext": false
+      "syndicate_fulltext": false,
+      "enabled": false
     },
     {
       "id": "hubei-jyt-bmdt",
@@ -571,7 +589,8 @@
       "interval_minutes": 120,
       "tags": ["官方", "湖北省教育厅"],
       "site_fulltext": false,
-      "syndicate_fulltext": false
+      "syndicate_fulltext": false,
+      "enabled": false
     },
     {
       "id": "cpc-12371-zzgz",
@@ -654,7 +673,8 @@
       "interval_minutes": 180,
       "tags": ["媒体", "教育"],
       "site_fulltext": false,
-      "syndicate_fulltext": false
+      "syndicate_fulltext": false,
+      "enabled": false
     },
     {
       "id": "szw-djtz-gxdj",
@@ -667,7 +687,8 @@
       "interval_minutes": 180,
       "tags": ["官方", "党建", "高校党建"],
       "site_fulltext": false,
-      "syndicate_fulltext": false
+      "syndicate_fulltext": false,
+      "enabled": false
     },
     {
       "id": "szw-djtz-yxdj",
@@ -680,7 +701,8 @@
       "interval_minutes": 180,
       "tags": ["官方", "党建", "院系党建"],
       "site_fulltext": false,
-      "syndicate_fulltext": false
+      "syndicate_fulltext": false,
+      "enabled": false
     },
     {
       "id": "szw-djtz-zbfc",
@@ -693,7 +715,8 @@
       "interval_minutes": 180,
       "tags": ["官方", "党建", "支部风采"],
       "site_fulltext": false,
-      "syndicate_fulltext": false
+      "syndicate_fulltext": false,
+      "enabled": false
     },
     {
       "id": "szw-xcjy-sjyr",
@@ -706,7 +729,8 @@
       "interval_minutes": 180,
       "tags": ["官方", "育人实践", "实践育人"],
       "site_fulltext": false,
-      "syndicate_fulltext": false
+      "syndicate_fulltext": false,
+      "enabled": false
     },
     {
       "id": "szw-xcjy-wlyr",
@@ -719,7 +743,8 @@
       "interval_minutes": 180,
       "tags": ["官方", "育人实践", "网络育人"],
       "site_fulltext": false,
-      "syndicate_fulltext": false
+      "syndicate_fulltext": false,
+      "enabled": false
     },
     {
       "id": "szw-xcjy-whyr",
@@ -732,7 +757,8 @@
       "interval_minutes": 180,
       "tags": ["官方", "育人实践", "文化育人"],
       "site_fulltext": false,
-      "syndicate_fulltext": false
+      "syndicate_fulltext": false,
+      "enabled": false
     },
     {
       "id": "szw-yj-yxww",
@@ -745,7 +771,8 @@
       "interval_minutes": 180,
       "tags": ["官方", "理论研究", "育人案例"],
       "site_fulltext": false,
-      "syndicate_fulltext": false
+      "syndicate_fulltext": false,
+      "enabled": false
     },
     {
       "kind": "web_list",
@@ -778,6 +805,7 @@
       "participation_mode": "editorial",
       "site_fulltext": false,
       "syndicate_fulltext": false,
+      "enabled": false,
       "id": "szw-fdy-llsk",
       "name": "思政网·辅导员-理论思考",
       "config": { "url": "https://www.sizhengwang.cn/fdy/", "parseMode": "html", "itemSelector": ".name", "linkSelector": "a", "titleSelector": "a", "allowUrlPrefixes": ["https://www.sizhengwang.cn/a/fdy_yrgzyj_llsk/"], "detail": { "maxFetches": 5, "publishedAtSelector": ".time" }, "_aihot": { "initialBackfillLimit": 10 } },
@@ -791,6 +819,7 @@
       "participation_mode": "editorial",
       "site_fulltext": false,
       "syndicate_fulltext": false,
+      "enabled": false,
       "id": "yrh-tbtj",
       "name": "育人号·高校社区育人案例",
       "config": { "url": "https://yurenhao1.sizhengwang.cn/tbtj/", "parseMode": "html", "itemSelector": ".noticelist > a", "linkSelector": "a", "titleSelector": ".title", "publishedAtSelector": ".time", "allowUrlPrefixes": ["https://yurenhao1.sizhengwang.cn/a/tbtj/"], "_aihot": { "initialBackfillLimit": 10 } },
@@ -869,6 +898,7 @@
       "participation_mode": "editorial",
       "site_fulltext": false,
       "syndicate_fulltext": false,
+      "enabled": false,
       "id": "theory-people",
       "name": "人民网·理论",
       "config": { "url": "http://theory.people.com.cn/", "parseMode": "html", "linkSelector": "a", "titleSelector": "a", "allowUrlPrefixes": ["http://theory.people.com.cn/n1/", "http://cpc.people.com.cn/n1/"], "detail": { "maxFetches": 5, "publishedAtRegex": "(20\\d{2}[-/.年]\\d{1,2}[-/.月]\\d{1,2})" }, "_aihot": { "initialBackfillLimit": 10 } },
@@ -882,6 +912,7 @@
       "participation_mode": "editorial",
       "site_fulltext": false,
       "syndicate_fulltext": false,
+      "enabled": false,
       "id": "gmw-edu",
       "name": "光明网·教育",
       "config": { "url": "https://edu.gmw.cn/", "parseMode": "html", "linkSelector": "a", "titleSelector": "a", "publishedAtRegex": "(20\\d{2}-\\d{2}/\\d{2})", "allowUrlPrefixes": ["https://edu.gmw.cn/20", "https://news.gmw.cn/20"], "_aihot": { "initialBackfillLimit": 10 } },
@@ -895,6 +926,7 @@
       "participation_mode": "editorial",
       "site_fulltext": false,
       "syndicate_fulltext": false,
+      "enabled": false,
       "id": "cctv-edu",
       "name": "央视网·教育",
       "config": { "url": "https://edu.cctv.com/", "parseMode": "html", "itemSelector": "h2", "linkSelector": "a", "titleSelector": "a", "publishedAtRegex": "(20\\d{2}/\\d{2}/\\d{2})", "allowUrlPrefixes": ["https://edu.cctv.com/20"], "_aihot": { "initialBackfillLimit": 10 } },

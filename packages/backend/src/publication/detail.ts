@@ -40,21 +40,34 @@ function readingBody(
   return { body: { zh: bodyLanguage === "zh" ? sent.html : null, original: bodyLanguage === "original" ? sent.html : null, zhKind: zh?.kind ?? null, complete }, outline: sent.outline, hasTranslation: zh?.kind === "translation" && !!zh.html && !!original, bodyLanguage, };
 }
 const RECOMMEND_LIMIT = 5;
-async function loadTopicRecommendations(slug: string, currentId: string, now: Date): Promise<TopicRecommendation[]> {
+const RECOMMEND_SCAN = 40;
+async function loadTopicRecommendations(slug: string, currentId: string, now: Date, current: { title: string; factId: string | null }): Promise<TopicRecommendation[]> {
   const topic = findTopic(slug);
   if (!topic) return [];
-  // 同主题的其他公开文章：每个事件只取一条代表（避免同事件多来源再次刷屏），外层再按精选、时间排序。
-  return sql<TopicRecommendation[]>`
-    SELECT id, title, "sourceName", score FROM (
-      SELECT DISTINCT ON (coalesce(p.fact_id::text, p.article_id))
-        p.article_id AS id, p.title, s.name AS "sourceName", p.score, p.selected, p.timeline_at
-      FROM publications p JOIN sources s ON s.id = p.source_id
-      WHERE p.tags && ${topic.tags} AND p.article_id <> ${currentId}
-        AND ${listedCondition(now)}
-      ORDER BY coalesce(p.fact_id::text, p.article_id), p.selected DESC, p.score DESC NULLS LAST, p.timeline_at DESC
-    ) sub
-    ORDER BY selected DESC, timeline_at DESC
-    LIMIT ${RECOMMEND_LIMIT}`;
+  // 同主题的其他公开文章：先按精选、时间排好，再逐条剔掉与当前文章同一件事的报道，
+  // 以及彼此重复的事件（同事件判断与解读侧栏、列表页聚合共用 industry/merge.ts）。
+  const rows = await sql<{ id: string; title: string; sourceName: string; score: number | null; factId: string | null }[]>`
+    SELECT p.article_id AS id, p.title, s.name AS "sourceName", p.score, p.fact_id::text AS "factId"
+    FROM publications p JOIN sources s ON s.id = p.source_id
+    WHERE p.tags && ${topic.tags} AND p.article_id <> ${currentId}
+      AND ${listedCondition(now)}
+    ORDER BY p.selected DESC, p.timeline_at DESC, p.score DESC NULLS LAST
+    LIMIT ${RECOMMEND_SCAN}`;
+  const sameEvent = (a: { title: string; factId: string | null }, b: { title: string; factId: string | null }) =>
+    (a.factId !== null && a.factId === b.factId)
+    || shareFile(a.title, b.title)
+    || titleSimilar(a.title, b.title)
+    || sameVoice(a.title, b.title);
+  const picked: { title: string; factId: string | null }[] = [];
+  const out: TopicRecommendation[] = [];
+  for (const r of rows) {
+    const candidate = { title: r.title, factId: r.factId };
+    if (sameEvent(current, candidate) || picked.some((p) => sameEvent(p, candidate))) continue;
+    picked.push(candidate);
+    out.push({ id: r.id, title: r.title, sourceName: r.sourceName, score: r.score });
+    if (out.length >= RECOMMEND_LIMIT) break;
+  }
+  return out;
 }
 export async function loadItemDetail(id: string, language: "zh" | "original" = "zh", now = new Date()): Promise<DetailResult> {
   const row = await loadRow(id);
@@ -131,7 +144,7 @@ export async function loadItemDetail(id: string, language: "zh" | "original" = "
   const mode = readingModeOf({ hasBody, hasExcerpt: !!original?.excerpt });
   const insight = hasBody ? null : await itemInsight(id);
   const recommendations = row.topics[0]
-    ? await loadTopicRecommendations(row.topics[0], id, now)
+    ? await loadTopicRecommendations(row.topics[0], id, now, { title: row.title, factId: row.fact_id == null ? null : String(row.fact_id) })
     : [];
   const item: SiteItemDetail = {
     ...summary,
@@ -456,6 +469,7 @@ export function dropLeadingTitleBlock(html: string, titles: Array<string | null 
   return html;
 }
 import { type ItemAvailability, type OutlineEntry, type SiteItemDetail, type SiteItemInsight, type StoryRef, type TopicRecommendation } from "@aihot/contracts/site";
+import { sameVoice, shareFile, titleSimilar } from "@aihot/industry/merge";
 import { ITEM_COPY, SITE } from "@aihot/site";
 import { bodyToMarkdown } from "../content/extract.ts";
 import { sql } from "../db.ts";

@@ -3,9 +3,9 @@
 /// <reference lib="dom" />
 import assert from "node:assert/strict";
 import { after, afterEach, before, describe, mock, test } from "node:test";
-import { createRenderErrorHandler } from "../apps/web/app/lib/render-recovery.ts";
+import { createRenderErrorHandler } from "../apps/web/app/lib/page-state.ts";
 import { data } from "react-router";
-import { handleError } from "../apps/web/app/lib/errors.server.ts";
+import { handleError } from "../apps/web/app/lib/api.server.ts";
 import { apiGet, loadOr404 } from "../apps/web/app/lib/api.server.ts";
 import { createRequire } from "node:module";
 import { config } from "@aihot/backend/config";

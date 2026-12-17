@@ -10,7 +10,10 @@ const files = new Map<string, string>();
 export const PREFILTER_SYSTEM = promptText("prefilter");
 export const UNDERSTAND_SYSTEM = promptText("understand");
 export const MAX_BODY_CHARS = 60_000;
-const capBody = (s: string) => (s.length > MAX_BODY_CHARS ? s.slice(0, MAX_BODY_CHARS) : s);
+// 每一步只读到能完成判断的长度：预筛只看相关性，标题摘要只需核心事实。
+// 正文按步骤截断，避免同一篇长文在每个步骤重付一次输入。
+export const BODY_LIMITS = { prefilter: 1_200, summarize: 3_000 } as const;
+const capBody = (s: string, limit = MAX_BODY_CHARS) => (s.length > limit ? s.slice(0, limit) : s);
 export function clampText(s: string, maxChars: number): string {
   const codepoints = Array.from(s);
   return codepoints.length <= maxChars ? s : codepoints.slice(0, maxChars).join("") + "…";
@@ -65,7 +68,7 @@ function materialQuality(a: AnalyzeInputArticle): string {
   if (a.bodyStatus === "unconfirmed") return "抓取失败，仅标题可用";
   return "无有效文本";
 }
-export function renderContext(a: AnalyzeInputArticle, opts: { annotateQuoted?: boolean } = {}): string {
+export function renderContext(a: AnalyzeInputArticle, opts: { annotateQuoted?: boolean; bodyLimit?: number } = {}): string {
   const lines: string[] = [];
   lines.push(`【来源】${a.source.name}（${a.source.kind}，tier=${a.source.tier || "未分级"}）`);
   if (a.source.tags?.length) lines.push(`【来源标签】${a.source.tags.join(", ")}`);
@@ -92,12 +95,12 @@ export function renderContext(a: AnalyzeInputArticle, opts: { annotateQuoted?: b
   }
   lines.push("");
   lines.push(opts.annotateQuoted && quoted ? "【正文（作者自己的内容）】" : "【正文】");
-  lines.push(capBody(a.xPost ? String(a.xPost.text ?? a.title) : (a.bodyText ?? a.excerpt ?? "(无正文)")));
+  lines.push(capBody(a.xPost ? String(a.xPost.text ?? a.title) : (a.bodyText ?? a.excerpt ?? "(无正文)"), opts.bodyLimit));
   lines.push("");
   lines.push(`【材料质量】${materialQuality(a)}`);
   return lines.join("\n");
 }
-export const prefilterUser = (a: AnalyzeInputArticle) => JSON.stringify(renderContext(a));
+export const prefilterUser = (a: AnalyzeInputArticle) => JSON.stringify(renderContext(a, { bodyLimit: BODY_LIMITS.prefilter }));
 export function missingEvidence(a: AnalyzeInputArticle): boolean {
   return !a.bodyText?.trim() && !a.excerpt?.trim() && !String(a.xPost?.text ?? "").trim() && !String(a.xPost?.quoted?.text ?? "").trim();
 }
@@ -211,7 +214,7 @@ function anchorDate(d: Date | undefined): string {
   return new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Shanghai", year: "numeric", month: "2-digit", day: "2-digit" }).format(d);
 }
 export function buildArticlePrompt(input: TranslateInput): string {
-  return promptText("summarize-article", { publishedDate: anchorDate(input.publishedAt), today: anchorDate(new Date()), sourceName: sourceName(input.sourceName), identity: identityPrompt(input), title: input.title, body: input.text ? clampText(cleanArticleTextForLLM(input.text), 6000) : promptText("summarize-article-empty"), });
+  return promptText("summarize-article", { publishedDate: anchorDate(input.publishedAt), today: anchorDate(new Date()), sourceName: sourceName(input.sourceName), identity: identityPrompt(input), title: input.title, body: input.text ? clampText(cleanArticleTextForLLM(input.text), BODY_LIMITS.summarize) : promptText("summarize-article-empty"), });
 }
 function quotedBlock(input: TranslateInput, name: string): string {
   if (!input.quotedText) return "";
@@ -349,20 +352,6 @@ export function buildMaterial(a: AnalyzeInputArticle): string {
   lines.push("</material>");
   return lines.join("\n");
 }
-export async function firstImagePart(a: Pick<AnalyzeInputArticle, "media"> & Partial<Pick<AnalyzeInputArticle, "xPost">>): Promise<ContentPart | null> {
-  const image = [...(a.xPost?.media ?? []), ...(a.xPost?.quoted?.media ?? []), ...(a.media ?? [])].find((m: any) => m.kind === "image" && m.url);
-  if (!image) return null;
-  try {
-    const { SVG_PASSTHROUGH_MAX_BYTES, produceImage, rasterImage } = await import("../media/images.ts");
-    let { body, type } = await produceImage(String(image.url), "thumb");
-    if (type === "image/svg+xml" && body.length > SVG_PASSTHROUGH_MAX_BYTES) {
-      ({ body, type } = await rasterImage(body, type, "thumb"));
-    }
-    return /^image\/(jpeg|png|webp)$/.test(type) ? { type: "image_url", image_url: { url: `data:${type};base64,${body.toString("base64")}` } } : null;
-  } catch {
-    return null;
-  }
-}
 // AI生成
 // Every editorial prompt lives in the industry pack as a Markdown file (industry/prompts/*.md), so a new
 // industry changes its taste by editing text, not code. Two template forms, nothing else:
@@ -444,7 +433,6 @@ import { CATEGORIES, CATEGORY_TAGS, ENTITIES, ENTITY_TAGS, IDENTITY_CONTEXT_ALIA
 import { collapseWhitespace, stripTagMarkup, truncate } from "../lib/text.ts";
 import { beijingDate, beijingTime } from "@aihot/contracts/time";
 import { sql } from "../db.ts";
-import type { ContentPart } from "../providers/llm.ts";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { SITE } from "@aihot/site";

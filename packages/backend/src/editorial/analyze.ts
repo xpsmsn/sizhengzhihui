@@ -13,11 +13,11 @@ import { CATEGORY_KEYS } from "@aihot/contracts/taxonomy";
 import { CATEGORIES } from "@aihot/industry/taxonomy";
 import { SELECTION } from "@aihot/industry/selection";
 import { sql } from "../db.ts";
-import { chatJson, ModelOutputError, type ContentPart } from "../providers/llm.ts";
+import { chatJson, ModelOutputError } from "../providers/llm.ts";
 import { completeReceipt, ProviderRejectedError, ReceiptUnknownError } from "../providers/receipts.ts";
 import { collapseWhitespace } from "../lib/text.ts";
-import { modelFor, modelSupportsVision } from "./models.ts";
-import { buildMaterial, firstImagePart, loadAnalyzeInput, type AnalyzeInputArticle } from "./writing.ts";
+import { modelFor } from "./models.ts";
+import { buildMaterial, loadAnalyzeInput, type AnalyzeInputArticle } from "./writing.ts";
 import { pageFetchable } from "../content/extract.ts";
 import { shutdownSignal } from "../jobs/queue.ts";
 import {
@@ -38,7 +38,12 @@ export const PROMPT_VERSIONS = {
 } as const;
 export const SELECTION_PROMPT_VERSION = [PROMPT_VERSIONS.prefilter, PROMPT_VERSIONS.score].join("+");
 export const ANALYZE_PROMPT_VERSION = Object.values(PROMPT_VERSIONS).join("+");
+// 一次评分定音，只有落在门槛附近（±REVIEW_MARGIN）的才补第二次。
+// 平均分三十几分、本来就不会入选的稿子，不值得再付一次输入。
 export const SCORE_CALLS = 2;
+export const REVIEW_MARGIN = 12;
+const averageOf = (values: number[] | null | undefined): number | null =>
+  values && values.length ? values.reduce((total, v) => total + v, 0) / values.length : null;
 export function tierThreshold(tier: string): number | null {
   return SELECTION.thresholds[tier] ?? null;
 }
@@ -174,6 +179,7 @@ async function runScores(
   const receiptIds: number[] = [];
   let reused = true;
   for (let i = 0; i < SCORE_CALLS; i++) {
+    if (i > 0 && (values[0] ?? 0) < threshold - REVIEW_MARGIN) break;
     checkAnalysisRunning();
     try {
       const res = await chatJson({ model, purpose: "score_article", subject: subjectOf(a), promptVersion: PROMPT_VERSIONS.score, system: SCORE_SYSTEM, user: input, schema: ScoreSchema, temperature: call.temperature, maxTokens: call.maxTokens, timeoutMs: call.timeoutMs, attemptTag: tagged(opts.attemptTag, `score-${i + 1}`), });
@@ -206,22 +212,14 @@ export async function runStructure(a: AnalyzeInputArticle, opts: StepOpts = {}):
 }
 export async function runUnderstand(a: AnalyzeInputArticle, opts: StepOpts = {}): Promise<AnalysisRun["writing"]> {
   const model = await modelFor("understand");
-  const text = understandUser(a);
-  const call = (image: ContentPart | null) => { checkAnalysisRunning(); return chatJson({ model, purpose: "understand_article", subject: subjectOf(a), promptVersion: PROMPT_VERSIONS.understand, system: UNDERSTAND_SYSTEM, user: image ? [{ type: "text", text }, image] : text, schema: UnderstandSchema, temperature: 0.2, maxTokens: 16_384, timeoutMs: 180_000, attemptTag: tagged(opts.attemptTag, "understand"), }); };
-  const image = modelSupportsVision(model) ? await firstImagePart(a) : null;
-  let res: Awaited<ReturnType<typeof call>>;
-  try {
-    res = await call(image);
-  } catch (error) {
+  const res = await (async () => {
+    checkAnalysisRunning();
+    return chatJson({ model, purpose: "understand_article", subject: subjectOf(a), promptVersion: PROMPT_VERSIONS.understand, system: UNDERSTAND_SYSTEM, user: understandUser(a), schema: UnderstandSchema, temperature: 0.2, maxTokens: 16_384, timeoutMs: 180_000, attemptTag: tagged(opts.attemptTag, "understand") });
+  })().catch((error: unknown) => {
     if (isContentFilter(error)) return null;
-    if (!image || !(error instanceof ProviderRejectedError) || error.retryable) throw error;
-    try {
-      res = await call(null);
-    } catch (retryError) {
-      if (isContentFilter(retryError)) return null;
-      throw retryError;
-    }
-  }
+    throw error;
+  });
+  if (!res) return null;
   const d = res.data;
   const copy = finalizeCopy(translateInputOf(a), { titleZh: d.titleZh, summaryZh: d.summaryZh });
   return { kind: "understand", model: res.model, titleZh: copy.titleZh, summaryZh: copy.summaryZh, reasonZh: d.editorialJudgment.trim() || null, itemType: d.itemType, authorRole: d.authorRole, identityGuard: copy.identityGuard, receiptIds: [res.receiptId], reused: res.reused, };
@@ -253,8 +251,8 @@ export async function runAnalysis(a: AnalyzeInputArticle, opts: StepOpts = {}): 
   const structure = runStructure(a, opts).then((value) => ({ value }), (error: unknown) => ({ error }));
   try {
     const scores = await runSelectionScores(a, opts);
-    const sum = scores && !scores.refused && scores.values.length === SCORE_CALLS ? scores.values.reduce((total, v) => total + v, 0) : null;
-    const near = sum !== null && (sum >= scores!.threshold * SCORE_CALLS || sum > UNDERSTAND_FLOOR * SCORE_CALLS);
+    const avg = scores && !scores.refused ? averageOf(scores.values) : null;
+    const near = avg !== null && (avg >= scores!.threshold || avg > UNDERSTAND_FLOOR);
     const s = await structure;
     if ("error" in s) throw s.error;
     const original = originalPostCopy(a.xPost, a.url);
@@ -272,10 +270,10 @@ export function normalizeAnalysis(run: AnalysisRun) {
   const summaryZh = (run.writing?.summaryZh ?? "").trim();
   const relevance = label === "BLOCK" ? "block" : run.writing && (!titleZh || (!summaryZh && run.writing.kind !== "verbatim")) ? "unknown" : "pass";
   const values = run.scores && !run.scores.refused ? run.scores.values : null;
-  const sum = values?.length === SCORE_CALLS ? values.reduce((total, v) => total + v, 0) : null;
-  const score = sum === null ? null : Math.floor(sum / SCORE_CALLS);
+  const avg = averageOf(values);
+  const score = avg === null ? null : Math.floor(avg);
   const threshold = run.scores?.threshold ?? null;
-  const selected = relevance === "pass" && sum !== null && threshold !== null && sum >= threshold * SCORE_CALLS;
+  const selected = relevance === "pass" && avg !== null && threshold !== null && avg >= threshold;
   const subjects = run.structure?.subjects ?? [];
   const tags = [...(run.structure?.tags ?? [])];
   for (const s of subjects) {
@@ -327,4 +325,6 @@ export async function analyzeArticle(articleId: string, opts: StepOpts = {}): Pr
   });
   const reused = run.prefilter.reused && (run.scores?.reused ?? true) && (w?.reused ?? true) && (run.structure?.reused ?? true);
   return { analysisId: committed.analysisId, stale: committed.stale, output: out, receiptIds, reused };
-}
+}
+
+

@@ -91,9 +91,55 @@ function chineseTitle(title: string): boolean {
   return han >= 6 && han / title.length >= 0.4;
 }
 
+/**
+ * 标题点名的编号：年份、届次、文号、期次。
+ * 这些是文件的身份，不是可省的修饰——"2027 届"和"2028 届"、"〔2026〕3 号"和"〔2027〕5 号"
+ * 是两份不同的通知，字面却几乎一样，单靠二元组相似度会把它们并成一条。
+ */
+const NUMERIC_TOKEN = /\d{4}(?=年|届|年度)|\d{1,2}(?=届)|〔\d{4}〕\d+号|第\d{1,2}(?:届|次|批)/g;
+
+/** 省级行政区。同一栏目的通知按省分开发布，标题只差一个省名。 */
+const PROVINCES = [
+  "内蒙古", "黑龙江", "北京", "天津", "河北", "山西", "辽宁", "吉林", "上海", "江苏", "浙江", "安徽",
+  "福建", "江西", "山东", "河南", "湖北", "湖南", "广东", "广西", "海南", "重庆", "四川", "贵州",
+  "云南", "西藏", "陕西", "甘肃", "青海", "宁夏", "新疆",
+];
+
+/** 标题里点名的学校。校名是主体的身份，不同学校的两条动态不是一件事。 */
+const SCHOOL = /([\u4e00-\u9fa5]{2,8}?)(?:大学|学院|学校|中学|小学)/g;
+
+/** 标题点名的可辨识对象：编号、省份、校名，按类别分开。 */
+export function refsOf(title: string): { numbers: Set<string>; provinces: Set<string>; schools: Set<string> } {
+  const numbers = new Set<string>();
+  const provinces = new Set<string>();
+  const schools = new Set<string>();
+  for (const m of title.matchAll(NUMERIC_TOKEN)) numbers.add(m[0]);
+  for (const p of PROVINCES) if (title.includes(p)) provinces.add(p);
+  for (const m of title.matchAll(SCHOOL)) schools.add(m[1]!);
+  return { numbers, provinces, schools };
+}
+
+/** 两边都点得出、却一个都不重合——这一类别下就是两份不同的文件。 */
+function disjoint(a: Set<string>, b: Set<string>): boolean {
+  return a.size > 0 && b.size > 0 && ![...a].some((ref) => b.has(ref));
+}
+
+/**
+ * 两份标题点名的对象是否指向不同的人、地、文。
+ * 逐类比较：省份不同（湖北/湖南）、校名不同（武汉大学/华中科技大学）、
+ * 编号不同（2027 届/2028 届）任一类成立，就不是同一件事。
+ * 只在一方点得出对象时放行——转写常省掉编号，交给相似度决定，宁可多比一次。
+ */
+function differentRefs(a: string, b: string): boolean {
+  const ra = refsOf(a);
+  const rb = refsOf(b);
+  return disjoint(ra.numbers, rb.numbers) || disjoint(ra.provinces, rb.provinces) || disjoint(ra.schools, rb.schools);
+}
+
 /** 两条标题是否在讲同一件事。 */
 export function titleSimilar(a: string, b: string): boolean {
   if (!chineseTitle(a) || !chineseTitle(b)) return false;
+  if (differentRefs(a, b)) return false;
   return titleDice(titleKey(a), titleKey(b)) >= TITLE_SIMILARITY;
 }
 

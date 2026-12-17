@@ -193,8 +193,12 @@ async function upsertIn(db: Db, m: MaterialInput): Promise<MaterialResult> {
   return { articleId: existing!.id, created: false, revised: true, backfill: time?.backfill ?? existing!.backfill };
 }
 export async function reviseMaterial(db: Db, articleId: string, revision: { set: ReturnType<typeof sql>; hash: string; title: string; bodyText: string | null }): Promise<void> {
+  // 正文每变一次就重算指纹：跨源同文合并、近期关注去重都读这三列，
+  // 若只在一次性回填脚本里算过，之后入库的文章永远没有指纹，去重等于没开。
+  const fp = computeFingerprint({ bodyText: revision.bodyText, title: revision.title });
   const [row] = await db<{ revision: number }[]>`
     UPDATE articles SET ${revision.set}, revision = revision + 1, content_hash = ${revision.hash}, ${groupingReset()},
+      body_fingerprint = ${fp.bodyFingerprint}, body_minhash = ${fp.bodyMinhash}::int[], fingerprint_kind = ${fp.fingerprintKind},
       processing_state = 'new', processing_attempts = 0, processing_retry_at = NULL, processing_error = NULL, processing_queued_at = NULL,
       updated_at = now()
     WHERE id = ${articleId}
@@ -219,6 +223,7 @@ import { sql, type Db, type Tx } from "../db.ts";
 import { newArticleId, sha256 } from "../lib/ids.ts";
 import { identityKeyForUrl } from "../lib/url.ts";
 import { collapseWhitespace } from "../lib/text.ts";
+import { computeFingerprint } from "../lib/fingerprint.ts";
 import { publishArticleTx } from "../publication/publish.ts";
 import { groupingReset, reconcileMaterialSource } from "./provenance.ts";
 import { emit } from "../modules.ts";
