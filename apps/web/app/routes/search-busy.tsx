@@ -1,8 +1,8 @@
 import { useEffect, useState } from "react";
 import { Link, useLocation } from "react-router";
 import { RingMark } from "@aihot/site/brand/Logo.tsx";
-import { PhoneBar } from "../components/shell/PhoneBar";
-import type { Screen } from "../components/shell/nav";
+import { PhoneBar } from "../components/shell";
+import type { Screen } from "../components/shell";
 import { titled } from "../lib/seo";
 
 export const handle: Screen = { tab: "featured" };

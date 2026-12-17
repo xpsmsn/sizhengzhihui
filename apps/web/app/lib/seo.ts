@@ -154,7 +154,7 @@ export function siteLd() {
       "@type": "Dataset",
       "@id": `${base}/#dataset`,
       name: `${SITE.name} — ${withSubject("行业动态数据集")}`,
-      description: `${subjectAfter("持续更新的中文", "行业动态")}：每条附中文摘要、评分与原文出处，${subjectAfter("另有精选与", "解读")}，可通过 RSS 与公开 API 获取。`,
+      description: `${subjectAfter("持续更新的中文", "行业动态")}：每条附中文摘要与原文出处，${subjectAfter("另有精选与", "解读")}，可通过 RSS 与公开 API 获取。`,
       url: base,
       inLanguage: SITE.locale,
       isAccessibleForFree: true,

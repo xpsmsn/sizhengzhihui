@@ -3,13 +3,13 @@ import type { Route } from "./+types/report-detail";
 import type { ReportDetail, ReportNavigationResponse, ReportKind } from "@aihot/contracts/site";
 import { SITE, subjectAfter, withSubject } from "@aihot/site";
 import { apiGet, cachedPage, loadOr404 } from "../lib/api.server";
-import { pageReuse } from "../lib/page-reuse";
+import { pageReuse } from "../lib/page-state";
 import { pageMeta, reportLd, titled } from "../lib/seo";
 import { beijingDate } from "@aihot/contracts/time";
-import { ReportLayout } from "../features/report/ReportLayout";
+import { ReportLayout } from "../features/report";
 import { ReportPaper, reportOutline } from "../features/report/ReportPaper";
-import { KIND_LABEL, feedLink, kindFromPath } from "../features/report/format";
-import type { Screen } from "../components/shell/nav";
+import { KIND_LABEL, feedLink, kindFromPath } from "../features/report";
+import type { Screen } from "../components/shell";
 
 export const handle: Screen = { tab: "insights", name: "报告" };
 export { pageHeaders as headers } from "../lib/api.server";

@@ -2,10 +2,10 @@ import { Link, useLoaderData, useParams } from "react-router";
 import type { Route } from "./+types/tag";
 import type { InsightsResponse, InsightTagsResponse } from "@aihot/contracts/site";
 import { cachedPage, loadOr404 } from "../lib/api.server";
-import { pageReuse } from "../lib/page-reuse";
+import { pageReuse } from "../lib/page-state";
 import { pageMeta } from "../lib/seo";
-import { AsideCard, EmptyState, ReadingLayout } from "../components/ui/Page";
-import type { Screen } from "../components/shell/nav";
+import { AsideCard, EmptyState, ReadingLayout } from "../components/ui";
+import type { Screen } from "../components/shell";
 
 export const handle: Screen = { tab: "insights", name: "标签" };
 export { pageHeaders as headers } from "../lib/api.server";
@@ -51,15 +51,15 @@ export default function TagPage() {
         ))}</div></AsideCard>
   );
   return (
-    <ReadingLayout aside={aside}><header className="mb-5"><nav className="mb-2 flex items-center gap-2 text-[12.5px] text-ink-4"><Link viewTransition to="/insights" className="transition-colors hover:text-accent">政策解读</Link><span aria-hidden="true">·</span><span>标签</span></nav><h1 className="text-[24px] font-semibold leading-[1.3] text-ink lg:text-[28px]">{tag}</h1><p className="mt-1.5 text-[13px] leading-relaxed text-ink-3">带该标签的解读，按生成时间排列。</p></header>{data.items.length > 0 && (
-        <div className="mb-5 rounded-card bg-bg-sunk/60 p-4 ring-1 ring-line-soft"><div className="flex items-baseline justify-between"><h2 className="text-[13px] font-semibold text-ink">主题趋势</h2><span className="text-[12px] text-ink-4">近 6 个月解读数</span></div><div className="mt-3 flex items-end gap-2">{months.map((m) => (
+    <ReadingLayout aside={aside}><header className="mb-5"><nav className="mb-2 flex items-center gap-2 text-[12.5px] text-ink-4"><Link viewTransition to="/insights" className="transition-colors hover:text-accent">解读</Link><span aria-hidden="true">·</span><span>标签</span></nav><h1 className="page-title-sm">{tag}</h1><p className="page-deck">带该标签的解读，按生成时间排列。</p></header>{data.items.length > 0 && (
+        <div className="mb-5 border-y border-line py-4"><div className="flex items-baseline justify-between"><h2 className="text-[13px] font-semibold text-ink">主题趋势</h2><span className="text-[12px] text-ink-4">近 6 个月解读数</span></div><div className="mt-3 flex items-end gap-2">{months.map((m) => (
               <div key={m.key} className="flex flex-1 flex-col items-center gap-1"><div className="flex h-16 w-full items-end"><div className="w-full rounded-t-[3px] bg-accent" style={{ height: m.count > 0 ? `${Math.max(6, Math.round((m.count / maxCount) * 64))}px` : "0px" }} /></div><span className="num text-[12px] text-ink-4">{m.label}</span></div>
             ))}</div></div>
       )}{data.items.length === 0 ? (
         <EmptyState title="暂无相关解读">这个标签下暂时还没有解读。</EmptyState>
       ) : (
         <ol className="space-y-3.5">{data.items.map((it) => (
-            <li key={it.articleId}><Link viewTransition to={`/insights/${it.articleId}`} className="card block p-4 transition-colors hover:bg-bg-sunk/60 lg:p-5"><div className="flex items-start justify-between gap-3"><h2 className="text-[16px] font-semibold leading-[1.5] text-ink lg:text-[17px]">{it.title}</h2><span className="num shrink-0 rounded-full bg-accent-soft px-2 py-0.5 text-[12px] font-semibold text-accent">{it.score}</span></div><p className="mt-2 line-clamp-2 text-[13.5px] leading-[1.75] text-ink-3 lg:text-[14px]">{it.tldr || it.background}</p><div className="mt-2.5 flex items-center gap-2 text-[12px] text-ink-4"><span className="truncate">{it.sourceName}</span><span aria-hidden="true">·</span><span>要点 {it.pointCount} 条</span></div></Link></li>
+            <li key={it.articleId} className="border-b border-line-soft"><Link viewTransition to={`/insights/${it.articleId}`} className="block py-4 transition-colors hover:text-accent lg:py-5"><div className="flex items-start justify-between gap-3"><h2 className="text-[16px] font-semibold leading-[1.5] text-ink lg:text-[17px]">{it.title}</h2></div><p className="mt-2 line-clamp-2 text-[13.5px] leading-[1.75] text-ink-3 lg:text-[14px]">{it.tldr || it.background}</p><div className="mt-2.5 flex items-center gap-2 text-[12px] text-ink-4"><span className="truncate">{it.sourceName}</span><span aria-hidden="true">·</span><span>要点 {it.pointCount} 条</span></div></Link></li>
           ))}</ol>
       )}</ReadingLayout>
   );

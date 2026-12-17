@@ -1,16 +1,20 @@
-// AI生成
-// 站点的字标和圆环标记：页面用 Wordmark 画站名（size 是高度，单位像素），RingMark 是小标记，转起来就是加载动画。
-// 字标走展示字体（霞鹜文楷 Bold）：楷体笔画舒展，去黑体负字距；星标为朱砂五角星，与徽章图标主星同形。
+// 站点的字标和圆环标记：页面用 Wordmark 画站名（size 是字标高度，单位像素），RingMark 是小标记，转起来就是加载动画。
+// 字标是思源宋体 700 的矢量轮廓（site/brand/wordmark-paths.ts），星标为朱砂五角星；文字走 currentColor，
+// 星标走 --accent，深色模式自动跟随。矢量不依赖字体加载，任意尺寸都清晰。
 import { SITE } from "../site.ts";
+import { WORDMARK_INK, WORDMARK_STAR, WORDMARK_VIEWBOX } from "./wordmark-paths.ts";
+
+// 轮廓按墨高 100 归一化，102 的 viewBox 上下各留 1；0.84 让字标和原来的 0.92em 字号视觉高度一致。
+const VISUAL = 0.84;
+
 export function Wordmark({ size = 24, className = "", title = SITE.name }: { size?: number; className?: string; title?: string }) {
+  const height = Math.round(size * VISUAL);
   return (
-    <span className={`inline-flex items-center font-display font-bold leading-none tracking-[0.01em] ${className}`} style={{ fontSize: Math.round(size * 0.92) }} aria-label={title} role="img">
-      <span aria-hidden="true" className="mr-[0.3em] inline-flex items-center">
-        <svg viewBox="0 0 24 24" style={{ width: "0.92em", height: "0.92em" }} aria-hidden="true">
-          <path d="M12 1.8l2.8 7.3 7.8.4-6.2 4.7 2.1 7.6L12 17.4l-6.5 4.4 2.1-7.6L1.4 9.5l7.8-.4Z" fill="var(--accent)"/>
-        </svg>
-      </span>
-      <span aria-hidden="true">{SITE.name}</span>
+    <span className={`inline-flex items-center leading-none ${className}`} style={{ height }} aria-label={title} role="img">
+      <svg viewBox={WORDMARK_VIEWBOX} height={height} width={Math.round((height * 526.12) / 102)} aria-hidden="true" focusable="false" style={{ display: "block" }}>
+        <path d={WORDMARK_STAR} fill="var(--accent)" />
+        <path d={WORDMARK_INK} fill="currentColor" />
+      </svg>
     </span>
   );
 }

@@ -2,13 +2,13 @@ import { Link, redirect, useLoaderData } from "react-router";
 import type { Route } from "./+types/home";
 import { type HotStripEntry, type TimelineResponse } from "@aihot/contracts/site";
 import { cachedPage, loadOr404 } from "../lib/api.server";
-import { pageReuse } from "../lib/page-reuse";
+import { pageReuse } from "../lib/page-state";
 import { filterParams, itemListLd, listPath, pageMeta, readFilters, siteLd } from "../lib/seo";
-import { type Screen } from "../components/shell/nav";
-import { Timeline } from "../features/feed/Timeline";
-import { ActiveFilters, CategoryTabs, FeedBar, SearchField, categoryParam } from "../features/feed/Filters";
+import { type Screen } from "../components/shell";
+import { Timeline } from "../features/feed";
+import { ActiveFilters, CategoryTabs, FeedBar, SearchField, categoryParam } from "../features/feed";
 import { IconArrowRight, IconMinus, IconTrendDown, IconTrendUp } from "../components/icons";
-import { Faces } from "../features/hot/Heat";
+import { Faces } from "../features/hot";
 
 export const handle: Screen = { tab: "featured", name: "精选" };
 export { pageHeaders as headers } from "../lib/api.server";
@@ -33,10 +33,10 @@ export function meta({ loaderData }: Route.MetaArgs) {
 export default function Home() {
   const { data, filters } = useLoaderData<typeof loader>();
   const title = filters.tag ? `#${filters.tag}` : "精选";
-  return <div className="pb-6">{/* Phones: the bar (精选 | 全部, filter, search), the filter in use, today's hot topics, the feed. */}<FeedBar base="/" category={filters.category} channel={filters.channel} /><ActiveFilters base="/" category={filters.category} channel={filters.channel} tag={filters.tag} />{/* One h1 per viewport: a screen-reader heading on phones, the visible title on desktop. */}<h1 className="sr-only lg:not-sr-only lg:text-[24px] lg:font-semibold lg:leading-[1.3] lg:text-ink">{title}</h1><div className="hidden lg:block"><div className="mb-5 mt-4 flex items-center justify-between gap-4"><CategoryTabs base="/" category={filters.category} channel={filters.channel} layoutId="home-cat-desk" className="min-w-0" /><SearchField keep={{ category: categoryParam(filters.category) }} /></div></div>{data.hot && <HotTopics entries={data.hot} />}<Timeline initial={data} filters={data.filters} /></div>;
+  return <div className="pb-6">{/* Phones: the bar (精选 | 全部, filter, search), the filter in use, today's hot topics, the feed. */}<FeedBar base="/" category={filters.category} channel={filters.channel} /><ActiveFilters base="/" category={filters.category} channel={filters.channel} tag={filters.tag} />{/* One h1 per viewport: a screen-reader heading on phones, the visible title on desktop. */}<h1 className="sr-only page-title lg:not-sr-only">{title}</h1><p className="page-deck hidden lg:block">今天从各信源里挑出的重点，按发布时间排列。</p><div className="hidden lg:block"><div className="mb-5 mt-4 flex items-center justify-between gap-4"><CategoryTabs base="/" category={filters.category} channel={filters.channel} layoutId="home-cat-desk" className="min-w-0" /><SearchField keep={{ category: categoryParam(filters.category) }} /></div></div>{data.hot && <HotTopics entries={data.hot} />}<Timeline initial={data} filters={data.filters} /></div>;
 }
 
-const RANK_COLOR = ["text-[15px] font-black text-rank-1", "text-[15px] font-black text-rank-2", "text-[15px] font-black text-rank-3"];
+const RANK_COLOR = ["text-[15px] font-black text-accent", "text-[15px] font-black text-ink-2", "text-[15px] font-black text-ink-2"];
 
 function hrefOf(e: HotStripEntry): string {
   return e.storyPublicId ? `/story/${e.storyPublicId}` : e.itemId ? `/items/${e.itemId}` : "/hot";
@@ -63,16 +63,16 @@ export function HotTopics({ entries }: { entries: HotStripEntry[] }) {
   return (
     <section
       aria-labelledby="hot-topics"
-      className="card relative mb-4 overflow-hidden px-3.5 pb-1 pt-2.5 lg:mb-6 lg:px-5 lg:pb-2 lg:pt-3.5"
-    ><div className="flex items-center justify-between lg:mb-1"><h2 id="hot-topics" className="flex items-center gap-2 text-[14px] font-semibold text-ink"><span className="relative flex size-2" aria-hidden="true"><span className="relative inline-flex size-2 rounded-full bg-accent" /></span>近期关注</h2><Link to="/hot" className="group -my-2 -mr-1.5 inline-flex h-11 items-center gap-1 px-1.5 text-[12.5px] text-ink-3 transition-colors hover:text-accent lg:my-0 lg:mr-0 lg:h-auto lg:px-0">查看全部 <IconArrowRight size={13} className="transition-transform duration-200 group-hover:translate-x-0.5" /></Link></div><ol>{entries.slice(0, 3).map((e, i) => (
+      className="relative mb-4 border-y border-line-strong py-3 lg:mb-6 lg:py-4"
+    ><div className="flex items-center justify-between lg:mb-1"><h2 id="hot-topics" className="section-title flex items-center gap-2 text-[15px]"><span className="relative flex size-2" aria-hidden="true"><span className="relative inline-flex size-2 rounded-full bg-accent" /></span>近期关注</h2><Link to="/hot" className="group -my-2 -mr-1.5 inline-flex h-11 items-center gap-1 px-1.5 text-[12.5px] text-ink-3 transition-colors hover:text-accent lg:my-0 lg:mr-0 lg:h-auto lg:px-0">查看全部 <IconArrowRight size={13} className="transition-transform duration-200 group-hover:translate-x-0.5" /></Link></div><ol>{entries.slice(0, 3).map((e, i) => (
           <li key={e.rank}><Link viewTransition
               to={hrefOf(e)}
-              className="group -mx-2 grid min-h-11 sm:min-h-0 grid-cols-[20px_minmax(0,1fr)_auto] items-center gap-x-3 rounded-tile px-2 py-1.5 transition-colors hover:bg-bg-sunk/70 active:bg-bg-sunk sm:grid-cols-[20px_minmax(0,1fr)_120px_64px_20px] sm:gap-x-4 sm:py-2 dark:hover:bg-bg-muted/40"
-            ><span className={`num text-center leading-none ${RANK_COLOR[i] ?? "text-[14px] font-bold text-rank-rest"}`}>{e.rank}</span><span className="line-clamp-2 min-w-0 text-[14.5px] font-semibold leading-[1.5] text-ink transition-colors group-hover:text-accent lg:text-[14px]">{e.title}</span><span className="hidden justify-end sm:flex">{e.participants.length > 0 ? (
+              className="group -mx-2 grid min-h-11 sm:min-h-0 grid-cols-[20px_minmax(0,1fr)_20px] items-center gap-x-3 rounded-tile px-2 py-1.5 transition-colors hover:bg-bg-sunk/70 active:bg-bg-sunk sm:grid-cols-[20px_minmax(0,1fr)_auto_20px] sm:gap-x-4 sm:py-2 dark:hover:bg-bg-muted/40"
+            ><span className={`num text-center leading-none ${RANK_COLOR[i] ?? "text-[14px] font-bold text-rank-rest"}`}>{e.rank}</span><span className="line-clamp-3 min-w-0 text-[15px] font-semibold leading-[1.5] text-ink transition-colors group-hover:text-accent lg:line-clamp-2 lg:text-[15px]">{e.title}</span><span className="hidden justify-end sm:flex">{e.participants.length > 0 ? (
                   <Faces participants={e.participants} total={e.participantCount} size={20} interactive={false} />
                 ) : (
-                  <span className="text-[12.5px] text-ink-4">{e.sourceName}</span>
-                )}</span><span className="flex items-center justify-end gap-2.5 sm:contents"><span className="whitespace-nowrap text-right text-[12.5px] text-ink-4" title="AI 评分"><span className="num text-[13.5px] font-semibold text-ink-2">{Math.round(e.heat)}</span> 分</span><span className="flex w-5 justify-center"><TrendMark trend={e.trend} /></span></span></Link></li>
+                  <span className="max-w-[190px] truncate whitespace-nowrap text-right text-[12px] text-ink-4">{e.sourceName}</span>
+                )}</span><span className="flex w-5 justify-center"><TrendMark trend={e.trend} /></span></Link></li>
         ))}</ol></section>
   );
 }

@@ -83,7 +83,7 @@ export default function ModelsAdmin({ loaderData: m }: Route.ComponentProps) {
                   ]}
                 />
               ) : (
-                <Empty>{m.days} 天内没有调用{total === 0 && c.vision ? "（只在有图片时使用）" : ""}</Empty>
+                <Empty>{m.days} 天内没有调用</Empty>
               )}</Card>
           );
         })}</div><div className="mt-5 grid gap-5 xl:grid-cols-2"><Card title="切换记录" pad={false}>{m.history.length ? (
@@ -126,7 +126,6 @@ export default function ModelsAdmin({ loaderData: m }: Route.ComponentProps) {
           (await run("POST", `/api/admin/models/${target!.key}`, { model: choice === "__default" ? null : choice, reason }, { label: "switch", success: "已切换，下一次调用生效" })) !== null
         }
       ><Field label="模型"><Select value={choice} onChange={(e) => setChoice(e.target.value)}>{m.choices
-              .filter((x) => !target?.vision || x.vision)
               .map((x) => (
                 <option key={x.key} value={x.key}>{x.key}（{x.service}）</option>
               ))}<option value="__default">恢复默认（{target?.env} 或 {target?.defaultModel}）</option></Select></Field></ReasonDialog></AdminPage>

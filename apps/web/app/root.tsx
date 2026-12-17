@@ -8,13 +8,13 @@ import { RingMark } from "@aihot/site/brand/Logo.tsx";
 import { useEffect, useState, type ReactNode } from "react";
 import type { Route } from "./+types/root";
 import "./app.css";
-import { Sidebar } from "./components/shell/Sidebar";
-import { TabBar } from "./components/shell/Chrome";
-import { PullToRefresh } from "./components/shell/Chrome";
-import { usePageTransition } from "./components/shell/nav";
+import { Sidebar } from "./components/shell";
+import { TabBar } from "./components/shell";
+import { PullToRefresh } from "./components/shell";
+import { usePageTransition } from "./components/shell";
 import { SearchOverlay } from "./components/ui/overlays";
-import { BackToTop, NavigationProgress } from "./components/shell/Chrome";
-import { buttonClass } from "./components/ui/Controls";
+import { BackToTop, NavigationProgress } from "./components/shell";
+import { buttonClass } from "./components/ui";
 import { rememberPage, THEME_BOOT_SCRIPT, useThemeSync } from "./lib/local-state";
 import { apiGet } from "./lib/api.server";
 import { useHydratedFlag } from "./lib/local-state";
@@ -47,7 +47,7 @@ export const shouldRevalidate: ShouldRevalidateFunction = () => false;
 export function Layout({ children }: { children: React.ReactNode }) {
   const site = useRouteLoaderData<typeof loader>("root");
   const [documentRelease] = useState(site?.release ?? null);
-  return <html lang={SITE.locale} suppressHydrationWarning><head><meta charSet="utf-8" />{documentRelease && <meta name="aihot-release" content={documentRelease} />}<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" /><meta name="theme-color" media="(prefers-color-scheme: light)" content="#faf9f6" /><meta name="theme-color" media="(prefers-color-scheme: dark)" content="#13191c" /><meta name="apple-mobile-web-app-title" content={SITE.name} /><script dangerouslySetInnerHTML={{ __html: THEME_BOOT_SCRIPT }} />{webModules().map((m) => m.root?.bootScript && <script key={m.name} dangerouslySetInnerHTML={{ __html: m.root.bootScript }} />)}<Meta /><Links /></head><body>{children}<ScrollRestoration getKey={(location) => location.key} /><Scripts /></body></html>;
+  return <html lang={SITE.locale} suppressHydrationWarning><head><meta charSet="utf-8" />{documentRelease && <meta name="aihot-release" content={documentRelease} />}<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" /><meta name="theme-color" media="(prefers-color-scheme: light)" content="#f8f6f1" /><meta name="theme-color" media="(prefers-color-scheme: dark)" content="#1c1a17" /><meta name="apple-mobile-web-app-title" content={SITE.name} /><script dangerouslySetInnerHTML={{ __html: THEME_BOOT_SCRIPT }} />{webModules().map((m) => m.root?.bootScript && <script key={m.name} dangerouslySetInnerHTML={{ __html: m.root.bootScript }} />)}<Meta /><Links /></head><body>{children}<ScrollRestoration getKey={(location) => location.key} /><Scripts /></body></html>;
 }
 
 export function meta({ error }: Route.MetaArgs) {

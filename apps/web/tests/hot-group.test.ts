@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { HotEntryView, TopicLink } from "@aihot/contracts/site";
-import { groupHot } from "../app/features/hot/group.ts";
+import { groupHot } from "../app/lib/insights.ts";
 
 const A: TopicLink = { slug: "a", name: "甲议题" };
 const B: TopicLink = { slug: "b", name: "乙议题" };

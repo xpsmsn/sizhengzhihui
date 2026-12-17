@@ -7,9 +7,9 @@ import { pageMeta } from "../lib/seo";
 import { KEYS, lastPage, readJson, writeRaw } from "../lib/local-state";
 import { IconCheck, IconClose, IconImage } from "../components/icons";
 import { RingMark } from "@aihot/site/brand/Logo.tsx";
-import { AsideCard, ReadingLayout } from "../components/ui/Page";
-import { PhoneBar } from "../components/shell/PhoneBar";
-import type { Screen } from "../components/shell/nav";
+import { AsideCard, ReadingLayout } from "../components/ui";
+import { PhoneBar } from "../components/shell";
+import type { Screen } from "../components/shell";
 import { webModules } from "../modules";
 
 export const handle: Screen = { tab: "me", name: "反馈" };
@@ -146,7 +146,7 @@ export default function FeedbackPage() {
   const label = "mb-2 block text-[13px] font-semibold text-ink";
   const canSend = draft.content.trim().length >= 2 && state.kind !== "sending";
   return (
-    <><PhoneBar back={{ to: "/more", label: "我的" }} title="意见反馈" /><ReadingLayout aside={<FeedbackAside />}><header><h1 data-page-title="" className="text-[24px] font-semibold leading-[1.3] text-ink">说说你的想法</h1><p className="mt-2 text-[14.5px] leading-relaxed text-ink-3">{SITE.feedbackLead}</p></header><form onSubmit={submit} onDragOver={(e) => {
+    <><PhoneBar back={{ to: "/more", label: "我的" }} title="意见反馈" /><ReadingLayout aside={<FeedbackAside />}><header><h1 data-page-title="" className="page-title-sm">说说你的想法</h1><p className="page-deck">{SITE.feedbackLead}</p></header><form onSubmit={submit} onDragOver={(e) => {
           e.preventDefault();
           setDragging(true);
         }} onDragLeave={(e) => {

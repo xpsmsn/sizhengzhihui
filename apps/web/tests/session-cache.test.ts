@@ -1,7 +1,7 @@
 // AI生成
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { sessionCache } from "../app/lib/session-cache.ts";
+import { sessionCache } from "../app/lib/local-state.ts";
 
 // Test storage semantics at the browser boundary, including denied storage and document teardown.
 test("history cache keeps the last anchor and survives eviction, expiry and storage denial", (t) => {

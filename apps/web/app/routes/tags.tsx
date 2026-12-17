@@ -3,11 +3,11 @@ import { Link, useLoaderData } from "react-router";
 import type { Route } from "./+types/tags";
 import type { InsightTag, InsightTagsResponse } from "@aihot/contracts/site";
 import { cachedPage, loadOr404 } from "../lib/api.server";
-import { pageReuse } from "../lib/page-reuse";
+import { pageReuse } from "../lib/page-state";
 import { pageMeta } from "../lib/seo";
-import { EmptyState, ReadingLayout } from "../components/ui/Page";
-import { groupInsightTags, type InsightTagSection } from "../lib/insight-tag-groups";
-import type { Screen } from "../components/shell/nav";
+import { EmptyState, ReadingLayout } from "../components/ui";
+import { groupInsightTags, type InsightTagSection } from "../lib/insights";
+import type { Screen } from "../components/shell";
 
 export const handle: Screen = { tab: "insights", name: "标签" };
 export { pageHeaders as headers } from "../lib/api.server";
@@ -56,7 +56,7 @@ function TagSectionView({ section }: { section: InsightTagSection }) {
 export default function TagsIndex() {
   const { data } = useLoaderData<typeof loader>();
   return (
-    <ReadingLayout><header className="mb-5"><nav className="mb-2 flex items-center gap-2 text-[12.5px] text-ink-4"><Link viewTransition to="/insights" className="transition-colors hover:text-accent">政策解读</Link><span aria-hidden="true">·</span><span>标签</span></nav><h1 className="text-[24px] font-semibold leading-[1.3] text-ink lg:text-[28px]">标签</h1><p className="mt-1.5 text-[13px] leading-relaxed text-ink-3">按涉及的群体、机构与主题，浏览相关解读。</p></header>{data.items.length === 0 ? (
+    <ReadingLayout><header className="mb-5"><nav className="mb-2 flex items-center gap-2 text-[12.5px] text-ink-4"><Link viewTransition to="/insights" className="transition-colors hover:text-accent">解读</Link><span aria-hidden="true">·</span><span>标签</span></nav><h1 className="page-title-sm">标签</h1><p className="page-deck">按涉及的群体、机构与主题，浏览相关解读。</p></header>{data.items.length === 0 ? (
         <EmptyState title="暂无标签">解读生成后会带上主体标签，汇总在这里。</EmptyState>
       ) : (
         <div className="space-y-5">{groupInsightTags(data.items).map((section) => (

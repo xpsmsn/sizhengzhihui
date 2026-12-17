@@ -3,7 +3,7 @@ import { createReadableStreamFromReadable } from "@react-router/node";
 import { ServerRouter, type EntryContext } from "react-router";
 import { renderToPipeableStream, type RenderToPipeableStreamOptions } from "react-dom/server";
 import { isbot } from "isbot";
-import { handleError } from "./lib/errors.server.ts";
+import { handleError } from "./lib/api.server.ts";
 
 export { handleError };
 export const streamTimeout = 5_000;

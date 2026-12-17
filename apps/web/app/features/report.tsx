@@ -1,7 +1,16 @@
-import type { ReportNavigationEntry, ReportKind } from "@aihot/contracts/site";
-import { beijingDate, isoWeekLabel, isoWeekRange } from "@aihot/contracts/time";
-import { EDITION_WHEN, REPORTS, SITE, subjectAfter } from "@aihot/site";
+import { useState, type ReactNode } from "react";
+import { Link } from "react-router";
+import type { ReportKind, ReportLatestPage, ReportNavigationEntry } from "@aihot/contracts/site";
+import { beijingDate, isoWeekRange } from "@aihot/contracts/time";
+import { REPORTS, SITE, subjectAfter } from "@aihot/site";
 import { RELEASE } from "@aihot/industry/taxonomy";
+import { BarButton, PhoneBar, type BackTarget } from "../components/shell";
+import { OutlineSheet, type OutlineEntry } from "../components/ui/overlays";
+import { IconList } from "../components/icons";
+import { issueNumber, periodGrid, type PeriodCell } from "../lib/insights";
+import { KindSwitch, ReportArchive, ReportPhoneNav } from "./report/ReportPaper";
+export { issueNumber, periodGrid };
+export type { PeriodCell };
 
 export const KINDS: ReportKind[] = ["weekly", "monthly"];
 export const KIND_PATH: Record<ReportKind, string> = { weekly: "/weekly", monthly: "/monthly" };
@@ -17,8 +26,6 @@ export const feedLink = (kind: ReportKind) => ({ tagName: "link", rel: "alternat
 export function reportPath(kind: ReportKind, key: string): string {
   return `${KIND_PATH[kind]}/${key}`;
 }
-
-const pad = (n: number) => String(n).padStart(2, "0");
 
 const { measure, noun } = REPORTS.entry;
 export const ENTRIES_UNIT = `${measure}${noun}`;
@@ -76,19 +83,11 @@ export function archiveMark(kind: ReportKind, key: string): { big: string; small
   return { big: key.slice(5, 7), small: null };
 }
 
-export function chipLabel(kind: ReportKind, key: string, index: ReportNavigationEntry[], today: string): string {
+export function chipLabel(kind: ReportKind, key: string, index: ReportNavigationEntry[], _today: string): string {
   if (kind === "monthly") return `${Number(key.slice(5, 7))} 月`;
   const group = archiveGroups("weekly", index).find((g) => g.entries.some((e) => e.key === key));
   const entry = group?.entries.find((e) => e.key === key);
   return group && entry ? `${Number(group.id.slice(5))}月${entry.short}` : key;
-}
-
-/**
- * "第 N 期": the issue's place in its series as the server counts it over every issue. The navigation
- * index holds only the newest issues, so its length cannot tell.
- */
-export function issueNumber(index: ReportNavigationEntry[], key: string): number | null {
-  return index.find((e) => e.key === key)?.issueNumber ?? null;
 }
 
 export function dateMark(kind: ReportKind, key: string): { figure: string; top: string; bottom: string } {
@@ -124,13 +123,6 @@ export function neighbourLabel(kind: ReportKind, key: string, direction: "prev" 
   return kind === "weekly" ? `${which} · 第 ${Number(key.slice(6))} 周` : `${which} · ${Number(key.slice(5, 7))} 月`;
 }
 
-const CN = ["零", "一", "二", "三", "四", "五", "六", "七", "八", "九", "十"];
-function cnNumber(n: number): string {
-  if (n <= 10) return CN[n]!;
-  if (n < 20) return `十${CN[n - 10]}`;
-  return `${CN[Math.floor(n / 10)]}十${n % 10 ? CN[n % 10] : ""}`;
-}
-
 export function dateLine(kind: ReportKind, key: string): string {
   const m = dateMark(kind, key);
   return kind === "weekly" ? `${m.top} · ${m.bottom}` : `${m.top} ${m.bottom}`;
@@ -138,34 +130,75 @@ export function dateLine(kind: ReportKind, key: string): string {
 
 export const MOTTO: Record<ReportKind, string> = { weekly: `${REPORTS.motto} · 每周综述`, monthly: `${REPORTS.motto} · 每月盘点` };
 
-export interface PeriodCell {
-  key: string | null;
-  label: string;
-  state: "current" | "issue" | "none" | "pad";
+
+/**
+ * Report pages sit beside their own archive column (desktop), flush against the site sidebar. Phones get
+ * a bar with the kind switch and the issue's outline (本期目录), the recent issues under it; a page below
+ * the reports (the archive) gets a bar leading back instead. The paper is centred beside the archive, on
+ * a faintly toned paper in the light theme, up to 1160px.
+ */
+export function ReportLayout({ kind, index, current, today, outline = [], back, title, children }: {
+  kind: ReportKind;
+  index: ReportNavigationEntry[];
+  current: string | null;
+  today: string;
+  outline?: OutlineEntry[];
+  back?: BackTarget;
+  title?: string;
+  children: ReactNode;
+}) {
+  const [outlineOpen, setOutlineOpen] = useState(false);
+  return (
+    <div className="report-shell lg:-mx-7 lg:-mb-[72px] lg:-mt-6 lg:flex lg:min-h-dvh"><ReportArchive kind={kind} index={index} current={current} /><div className="min-w-0 flex-1 pb-6 lg:flex lg:flex-col lg:items-center lg:px-10 lg:pb-16 lg:pt-9">{back ? (
+          <PhoneBar back={back} title={title} />
+        ) : (
+          <><PhoneBar center={<KindSwitch kind={kind} phone />} actions={
+                outline.length > 0 && (
+                  <BarButton label="本期目录" onClick={() => setOutlineOpen(true)}>
+                    <IconList size={21} />
+                  </BarButton>
+                )
+              } /><ReportPhoneNav kind={kind} index={index} current={current} today={today} />{outline.length > 0 && <OutlineSheet title="本期目录" open={outlineOpen} onClose={() => setOutlineOpen(false)} outline={outline} />}</>
+        )}<div className="w-full lg:max-w-[1160px]">{children}</div></div></div>
+  );
+}
+
+const SHELF_KINDS: ReportKind[] = ["weekly", "monthly"];
+
+function ShelfTile({ kind, page }: { kind: ReportKind; page: ReportLatestPage | null }) {
+  const report = page?.report ?? null;
+  const label = KIND_LABEL[kind];
+  const meta = [report?.issueNumber != null ? `第 ${report.issueNumber} 期` : null, report?.readingMinutes ? `${report.readingMinutes} 分钟` : null].filter((m): m is string => m !== null);
+  return (
+    <Link viewTransition to={KIND_PATH[kind]} className="group block border-b border-line-soft px-1 py-4 transition-colors last:border-b-0 sm:border-b-0 sm:px-5 sm:py-4">
+      <span className="flex items-baseline gap-1.5 text-[12px] text-ink-4">
+        <span className="font-semibold text-ink">{label}</span>
+        {meta.length > 0 ? <span className="num">{meta.join(" · ")}</span> : null}
+      </span>
+      <span className="mt-1 block text-[14px] font-semibold leading-[1.6] text-ink transition-colors group-hover:text-accent">{report?.title ?? "第一期发布后出现在这里"}</span>
+      <span className="mt-0.5 block truncate text-[12.5px] leading-[1.6] text-ink-3">{REPORTS.descriptions[kind]}</span>
+    </Link>
+  );
 }
 
 /**
- * The dot grid beside the date in the masthead: the weeks of its year (weeklies) or the months of its
- * year (monthlies), each marked as this issue, an issue that exists, or none. This issue's own number
- * (`current`) labels it, also when it is older than the navigation.
+ * 政策解读页的「本期报告」刊头带：周报、月报各一格，给出最新一期的期号、标题与栏目导语。
+ * 数据来自 /api/site/reports/{kind}/latest-page；某一刊尚未出刊（page 为 null 或 report 为空）时，
+ * 仍保留入口与导语，只是不显示期号。
  */
-export function periodGrid(kind: ReportKind, key: string, index: ReportNavigationEntry[], current: number): { title: string; note: string; columns: number; heads: string[] | null; cells: PeriodCell[] } {
-  const exists = new Set(index.map((e) => e.key));
-  const cell = (k: string, name: string): PeriodCell => {
-    const n = k === key ? current : issueNumber(index, k);
-    return { key: k, label: n ? `${name} · 第 ${n} 期` : `${name} · 未出刊`, state: k === key ? "current" : exists.has(k) ? "issue" : "none" };
-  };
-  const count = (cells: PeriodCell[]) => cells.filter((c) => c.state === "issue" || c.state === "current").length;
-  const year = key.slice(0, 4);
-  if (kind === "weekly") {
-    const weeks = Number(isoWeekLabel(`${year}-12-28`).slice(6));
-    const cells = Array.from({ length: weeks }, (_, i) => {
-      const k = `${year}-W${pad(i + 1)}`;
-      const { start, end } = isoWeekRange(k)!;
-      return cell(k, `第 ${i + 1} 周（${start.slice(5).replace("-", ".")}—${end.slice(5).replace("-", ".")}）`);
-    });
-    return { title: `${year} 年`, note: `全年 ${count(cells)} 期`, columns: 13, heads: null, cells };
-  }
-  const cells = Array.from({ length: 12 }, (_, i) => cell(`${year}-${pad(i + 1)}`, `${i + 1} 月`));
-  return { title: `${year} 年`, note: `全年 ${count(cells)} 期`, columns: 6, heads: null, cells };
+export function ReportShelf({ weekly, monthly }: { weekly: ReportLatestPage | null; monthly: ReportLatestPage | null }) {
+  const pages: Record<ReportKind, ReportLatestPage | null> = { weekly, monthly };
+  return (
+    <section aria-labelledby="report-shelf-title" className="mb-6">
+      <div className="flex items-baseline justify-between gap-3 border-b border-line-soft pb-2">
+        <h2 id="report-shelf-title" className="section-title">本期报告</h2>
+        <span className="text-[12px] text-ink-4">每周综合回顾 · 每月盘点</span>
+      </div>
+      <div className="grid grid-cols-1 sm:grid-cols-2 sm:divide-x sm:divide-line-soft">
+        {SHELF_KINDS.map((kind) => (
+          <ShelfTile key={kind} kind={kind} page={pages[kind]} />
+        ))}
+      </div>
+    </section>
+  );
 }

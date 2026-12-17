@@ -36,10 +36,10 @@ export const POLICY = {
 } as const;
 export const ITEM_COPY = {
   reasonLabel: "推荐理由",
-  showScore: true,
+  showScore: false,
   readingModes: {
     "full-text": "全文在站内",
-    excerpt: "节选可读",
+    excerpt: "含节选",
     summary: "仅摘要预览",
   } as Record<string, string>,
   reading: { digestLabel: "AI 导读", digestNote: "AI 生成，仅供快速了解", pointsLabel: "要点速览", pointsNote: "由 AI 根据原文提炼改写", quoteLabel: "原文关键表述", quoteNote: "仅供介绍与导读", clueLabel: "原文线索", clueNote: "以下为原文基本信息", endMark: "以上为要点速览", endMarkExcerpt: "以上为原文节选", },
@@ -64,14 +64,14 @@ export const ABOUT = {
 } as const;
 export const ADMIN = { feedbackNote: null as string | null, banNote: null as string | null, budgetNote: null as string | null, };
 export const AGENT = { search: { scope: "按政策、高校、人物或话题搜最近 7 天", ask: "最近有哪些思政政策与名校案例？" }, };
-export const REPORTS = { imprint: SITE.name.toUpperCase(), motto: SITE.subject as string, descriptions: { weekly: subjectAfter("每周", "综合回顾"), monthly: subjectAfter("每月", "盘点"), }, entry: { measure: "件", noun: "大事" }, metricUnits: { sourcesCount: "个来源", firstPartyEvents: "件一手发布", selectedCount: "条精选", topicCount: "条动态", reportsCovered: "天" }, shareUnit: "件大事", };
+export const REPORTS = { motto: SITE.subject as string, descriptions: { weekly: subjectAfter("每周", "综合回顾"), monthly: subjectAfter("每月", "盘点"), }, entry: { measure: "件", noun: "大事" }, metricUnits: { sourcesCount: "个来源", firstPartyEvents: "件一手发布", selectedCount: "条精选", topicCount: "条动态", reportsCovered: "天" }, shareUnit: "件大事", };
 export const ALERTS = { quietMinutes: 360, usualFlow: null as string | null, workerLogs: "看 worker 的日志（docker compose logs worker）", modelStops: {} as Record<string, string>, };
 export const SOURCE_DEFAULTS = { siteFulltext: false, };
 export const COMMUNITY_FEEDS: { dev: string[]; hn: string[] } = { dev: [], hn: [], };
 export const CARDS: Record<string, { kicker: string; title: string; subtitle: string; accent?: "hot" | "amber" }> = {
   site: { kicker: subjectAfter("每日", "精选"), title: SITE.tagline, subtitle: SITE.description },
   all: { kicker: subjectAfter("全部", "动态"), title: "所有信源的最新动态，一站看完", subtitle: "按时间汇总各信源的最新动态，可按类别与标签筛选。" },
-  hot: { kicker: "近期关注", title: "近 14 天最值得读的动态", subtitle: "按 AI 评分排序，同一件事只占一席。", accent: "hot" },
+  hot: { kicker: "近期关注", title: "近 14 天最值得读的动态", subtitle: "按重要程度排列，同一件事只占一席。", accent: "hot" },
   weekly: { kicker: withSubject("周报"), title: `一周${REPORTS.entry.noun}，一次看清`, subtitle: "本周的主线、重要发布与值得回看的讨论。" },
   monthly: { kicker: withSubject("月报"), title: "一个月的变化", subtitle: "月度主线与关键事件回顾。" },
   about: { kicker: "关于", title: `关于 ${SITE.name}`, subtitle: SITE.description },
@@ -94,8 +94,4 @@ export function withSubject(noun: string): string {
 export function subjectAfter(text: string, noun?: string): string {
   const gap = /^[A-Za-z0-9]/.test(SITE.subject) ? " " : "";
   return `${text}${gap}${noun ? withSubject(noun) : SITE.subject}`;
-}
-function spokenTime(time: string): string {
-  const [hour, minute] = time.split(":").map(Number) as [number, number];
-  return `${hour} 点${minute ? ` ${minute} 分` : ""}`;
 }

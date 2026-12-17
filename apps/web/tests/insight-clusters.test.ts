@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { InsightView } from "@aihot/contracts/site";
-import { clusterInsights, insightAngle } from "../app/lib/insight-clusters.ts";
+import { clusterInsights, insightAngle } from "../app/lib/insights.ts";
 
 let seq = 0;
 const insight = (title: string, score = 82, sourceName = "教育部", topic: string | null = null): InsightView => ({

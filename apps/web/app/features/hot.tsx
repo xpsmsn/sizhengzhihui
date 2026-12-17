@@ -1,7 +1,9 @@
 import { HOT_FACE_LIMIT, type HotParticipant } from "@aihot/contracts/site";
 import { useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { SourceAvatar } from "../../components/ui/labels";
+import { SourceAvatar } from "../components/ui";
+export { groupHot, type HotLayout, type HotSection } from "../lib/insights";
+
 
 /**
  * Who is talking about a hot story: overlapping faces of the 精选组 sources in the order the server

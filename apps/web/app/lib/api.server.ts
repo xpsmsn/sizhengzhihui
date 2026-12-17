@@ -1,5 +1,5 @@
-import { data, redirect, type HeadersArgs } from "react-router";
-import { logError } from "./errors.server.ts";
+import { data, isRouteErrorResponse, redirect, type HeadersArgs } from "react-router";
+import { request as httpRequest, type IncomingHttpHeaders, type IncomingMessage, type OutgoingHttpHeaders, type ServerResponse } from "node:http";
 
 // Server-side HTTP client for route loaders, and the cache lifetimes routes give their pages. The web
 // process never touches the database; SSR reads the api over loopback with keep-alive, one or two
@@ -112,3 +112,49 @@ export async function adminGet<T>(request: Request, path: string): Promise<T> {
   }
   return (await res.json()) as T;
 }
+
+
+export function logError(error: unknown, context: { msg: string; method?: string; path?: string; status?: number; upstreamRequestId?: string | null }) {
+  const details = (value: unknown) => value instanceof Error
+    ? { name: value.name, message: value.message, stack: value.stack }
+    : { message: String(value) };
+  console.error(JSON.stringify({ level: "error", ...context, path: context.path?.split("?")[0], err: {
+    ...details(error), ...(error instanceof Error && error.cause !== undefined ? { cause: details(error.cause) } : {}),
+  } }));
+}
+
+export function handleError(error: unknown, { request }: { request: Request }) {
+  if (request.signal.aborted) return;
+  const routeError = isRouteErrorResponse(error) ? error : null;
+  if (routeError && routeError.status < 500) return;
+  const cause = routeError && "error" in routeError ? routeError.error : error;
+  logError(cause, { msg: "web render failed", method: request.method, path: new URL(request.url).pathname, status: routeError?.status });
+}
+
+// Passes an api-owned request to the api process and streams the answer back; the web server and the
+// development server both use it. Only end-to-end headers cross: the hop-by-hop ones (RFC 9110 §7.6.1)
+// describe one connection, and the hop to the api is a different, pooled one.
+
+const API = new URL(API_BASE_URL);
+const HOP_BY_HOP = ["connection", "keep-alive", "proxy-connection", "te", "transfer-encoding", "upgrade"];
+
+function endToEnd(headers: IncomingHttpHeaders): IncomingHttpHeaders {
+  const drop = new Set([...HOP_BY_HOP, ...String(headers.connection ?? "").toLowerCase().split(",").map((name) => name.trim())]);
+  return Object.fromEntries(Object.entries(headers).filter(([name]) => !drop.has(name)));
+}
+
+export function proxyToApi(req: IncomingMessage, res: ServerResponse, set: OutgoingHttpHeaders = {}): void {
+  const headers: OutgoingHttpHeaders = { ...endToEnd(req.headers), ...set };
+  if (req.headers["transfer-encoding"] && req.headers["content-length"] === undefined) headers["transfer-encoding"] = "chunked";
+  const upstream = httpRequest({ hostname: API.hostname, port: API.port, path: req.url, method: req.method, headers }, (up) => {
+    res.writeHead(up.statusCode ?? 502, endToEnd(up.headers));
+    up.pipe(res);
+  });
+  upstream.on("error", (error) => {
+    logError(error, { msg: "api proxy request failed", method: req.method, path: req.url });
+    res.statusCode = 502;
+    res.end("api unavailable");
+  });
+  req.pipe(upstream);
+}
+

@@ -1,6 +1,6 @@
 import { type ComponentType, type ReactNode } from "react";
 import { type TopicSummary } from "@aihot/contracts/site";
-import { type NavItem, type Tab } from "./components/shell/nav";
+import { type NavItem, type Tab } from "./components/shell";
 import { WEB_MODULES } from "@aihot/site/modules/web";
 
 // What a module's web.tsx (modules/<name>/web.tsx) may add to the engine's pages: navigation entries, admin

@@ -1,4 +1,5 @@
-import type { InsightView } from "@aihot/contracts/site";
+import type { HotEntryView, InsightTag, InsightView, ReportKind, ReportNavigationEntry, TopicLink } from "@aihot/contracts/site";
+import { isoWeekLabel, isoWeekRange } from "@aihot/contracts/time";
 import { domainOf, fileNames, personOf, shareFile, titleSimilar } from "@aihot/industry/merge";
 
 /**
@@ -137,3 +138,112 @@ export function clusterInsights(items: InsightView[]): InsightCluster[] {
   const order = new Map(clusters.map((c) => [c.key, firstIndex(c)]));
   return clusters.sort((a, b) => order.get(a.key)! - order.get(b.key)!);
 }
+
+
+const AUDIENCE_TAGS = new Set(["高校", "辅导员", "大学生", "教师队伍"]);
+const ENTITY_TAGS = new Set(["教育部", "中共中央", "共青团中央", "中央宣传部"]);
+
+export type InsightTagKind = "audience" | "entity" | "topic";
+
+export function insightTagKind(tag: string): InsightTagKind {
+  if (AUDIENCE_TAGS.has(tag)) return "audience";
+  if (ENTITY_TAGS.has(tag)) return "entity";
+  return "topic";
+}
+
+export interface InsightTagSection {
+  kind: InsightTagKind;
+  title: string;
+  items: InsightTag[];
+}
+
+export const INSIGHT_TAG_SECTION_TITLES: Record<InsightTagKind, string> = {
+  audience: "群体对象",
+  entity: "机构部门",
+  topic: "主题领域",
+};
+
+/** 把解读标签按群体/机构/主题三类归组，保持组内按热度（接口已排序）。 */
+export function groupInsightTags(items: InsightTag[]): InsightTagSection[] {
+  const sections: Record<InsightTagKind, InsightTag[]> = { audience: [], entity: [], topic: [] };
+  for (const it of items) sections[insightTagKind(it.tag)].push(it);
+  return (["audience", "entity", "topic"] as InsightTagKind[])
+    .filter((k) => sections[k].length > 0)
+    .map((k) => ({ kind: k, title: INSIGHT_TAG_SECTION_TITLES[k], items: sections[k] }));
+}
+
+export interface HotSection {
+  /** 1-based：页面上的 01、02… */
+  no: number;
+  /** null = 其他要闻 */
+  topic: TopicLink | null;
+  /** 要列出的条目（不含头条），按 rank 升序 */
+  entries: HotEntryView[];
+  /** 这个议题的全部条目数（含头条）：索引行的计数 */
+  count: number;
+  /** 头条所属议题：索引行标「头条」 */
+  lead: boolean;
+}
+
+export interface HotLayout {
+  lead: HotEntryView | null;
+  sections: HotSection[];
+  /** sections.length：导语里的「N 件事」 */
+  topicCount: number;
+}
+
+const hotKeyOf = (topic: TopicLink | null) => topic?.slug ?? "";
+
+export function groupHot(entries: HotEntryView[]): HotLayout {
+  const lead = entries[0] ?? null;
+  if (!lead) return { lead: null, sections: [], topicCount: 0 };
+  const leadKey = hotKeyOf(lead.topic);
+  const byKey = new Map<string, HotSection>();
+  for (const e of [...entries].sort((a, b) => a.rank - b.rank)) {
+    const key = hotKeyOf(e.topic);
+    const section = byKey.get(key) ?? { no: 0, topic: e.topic, entries: [], count: 0, lead: key === leadKey };
+    section.count += 1;
+    if (e !== lead) section.entries.push(e);
+    byKey.set(key, section);
+  }
+  const others = [...byKey.values()]
+    .filter((s) => !s.lead)
+    .sort((a, b) => Number(a.topic == null) - Number(b.topic == null) || (a.entries[0]?.rank ?? 0) - (b.entries[0]?.rank ?? 0));
+  const sections = [byKey.get(leadKey)!, ...others];
+  sections.forEach((s, i) => { s.no = i + 1; });
+  return { lead, sections, topicCount: sections.length };
+}
+
+export function issueNumber(index: ReportNavigationEntry[], key: string): number | null {
+  return index.find((e) => e.key === key)?.issueNumber ?? null;
+}
+
+export interface PeriodCell {
+  key: string | null;
+  label: string;
+  state: "current" | "issue" | "none" | "pad";
+}
+
+const reportPad = (n: number) => String(n).padStart(2, "0");
+
+export function periodGrid(kind: ReportKind, key: string, index: ReportNavigationEntry[], current: number): { title: string; note: string; columns: number; heads: string[] | null; cells: PeriodCell[] } {
+  const exists = new Set(index.map((e) => e.key));
+  const cell = (k: string, name: string): PeriodCell => {
+    const n = k === key ? current : issueNumber(index, k);
+    return { key: k, label: n ? `${name} · 第 ${n} 期` : `${name} · 未出刊`, state: k === key ? "current" : exists.has(k) ? "issue" : "none" };
+  };
+  const count = (cells: PeriodCell[]) => cells.filter((c) => c.state === "issue" || c.state === "current").length;
+  const year = key.slice(0, 4);
+  if (kind === "weekly") {
+    const weeks = Number(isoWeekLabel(`${year}-12-28`).slice(6));
+    const cells = Array.from({ length: weeks }, (_, i) => {
+      const k = `${year}-W${reportPad(i + 1)}`;
+      const { start, end } = isoWeekRange(k)!;
+      return cell(k, `第 ${i + 1} 周（${start.slice(5).replace("-", ".")}—${end.slice(5).replace("-", ".")}）`);
+    });
+    return { title: `${year} 年`, note: `全年 ${count(cells)} 期`, columns: 13, heads: null, cells };
+  }
+  const cells = Array.from({ length: 12 }, (_, i) => cell(`${year}-${reportPad(i + 1)}`, `${i + 1} 月`));
+  return { title: `${year} 年`, note: `全年 ${count(cells)} 期`, columns: 6, heads: null, cells };
+}
+

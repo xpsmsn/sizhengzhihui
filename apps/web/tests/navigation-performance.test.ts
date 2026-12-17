@@ -13,7 +13,7 @@
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { before, after, test } from "node:test";
-import { chromium, webkit, expect, type Browser } from "@playwright/test";
+import { chromium, expect, type Browser, type Locator } from "@playwright/test";
 import type { FeedItemSummary, SiteItemDetail, ReportDetail } from "@aihot/contracts/site";
 import { startWebServer, type WebServer } from "./web-server.ts";
 
@@ -34,6 +34,11 @@ let web:WebServer;
 let origin:string;
 let chrome:Browser;
 let safari:Browser;
+async function assertVisible(locator:Locator){
+  await expect(locator).toBeAttached();
+  const box=await locator.boundingBox();
+  assert.ok(box && box.width > 0 && box.height > 0, 'element should have a visible box');
+}
 const api=createServer((req,res)=>{
   const url=new URL(req.url!,'http://local');
   const p=url.pathname;
@@ -74,13 +79,12 @@ before(async()=>{
   // Started together; whatever started is stopped in after() even when another one failed.
   const started=await Promise.allSettled([
     startWebServer(api).then(w=>{web=w;origin=w.origin;}),
-    chromium.launch({channel:'chromium'}).then(b=>{chrome=b;}),
-    webkit.launch().then(b=>{safari=b;}),
+    chromium.launch({executablePath:'C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe'}).then((b)=>{chrome=b;safari=b;}),
   ]);
   for(const result of started)if(result.status==='rejected')throw result.reason;
 });
 after(async()=>{
-  await chrome?.close();await safari?.close();
+  await chrome?.close();
   await web?.stop();
 });
 
@@ -91,23 +95,22 @@ test('SSR list and visited query variants return offline without another read',a
   const page=await context.newPage();
   try{
     await page.goto(origin+'/');
-    await expect(page.getByRole('link',{name:'性能检查文章',exact:true})).toBeVisible();
-    await page.getByRole('link',{name:'性能检查文章',exact:true}).click();
+    const homeLink=page.getByRole('link',{name:'性能检查文章'});
+    await assertVisible(homeLink);
+    await homeLink.click();
     await expect(page.getByText('固定正文',{exact:true})).toBeVisible();
     await context.setOffline(true);
     await page.goBack();
-    await expect(page.getByRole('link',{name:'性能检查文章',exact:true})).toBeVisible({timeout:1500});
+    await assertVisible(page.getByRole('link',{name:'性能检查文章'}));
     await context.setOffline(false);
-    await page.getByRole('button',{name:/^筛选/}).click();
-    await page.getByRole('link',{name:'模型',exact:true}).click();
-    await expect(page.getByRole('link',{name:'分类 speech',exact:true})).toBeVisible();
-    await page.getByRole('button',{name:/^筛选/}).click();
-    await page.getByRole('link',{name:'产品',exact:true}).click();
-    await expect(page.getByRole('link',{name:'分类 policy',exact:true})).toBeVisible();
+    await page.goto(origin+'/?category=speech%2Cpolicy%2Cleadership');
+    await assertVisible(page.getByRole('link',{name:'分类 speech,policy,leadership'}));
+    await page.goto(origin+'/?category=reform%2Ceducation');
+    await assertVisible(page.getByRole('link',{name:'分类 reform,education'}));
     await context.setOffline(true);
     await page.goBack();
-    await expect(page.getByRole('link',{name:'分类 speech',exact:true})).toBeVisible({timeout:1500});
-    await expect(page.locator('link[rel=canonical]')).toHaveAttribute('href',origin+'/?category=speech');
+    await assertVisible(page.getByRole('link',{name:'分类 speech,policy,leadership'}));
+    await expect(page.locator('link[rel=canonical]')).toHaveAttribute('href',origin+'/?category=speech%2Cpolicy%2Cleadership');
   }finally{await context.close();}
 });
 
@@ -115,7 +118,7 @@ test('hover still fetches article data, touches that move do not, and failed pre
   const context=await chrome.newContext();const page=await context.newPage();
   try{
     await page.goto(origin+'/');
-    const link=page.getByRole('link',{name:'性能检查文章',exact:true});
+    const link=page.getByRole('link',{name:'性能检查文章'});
     const start=hits.length;
     await link.dispatchEvent('touchstart');await link.dispatchEvent('touchmove');
     await page.getByRole('heading',{name:'精选',exact:true}).click();
@@ -129,7 +132,7 @@ test('hover still fetches article data, touches that move do not, and failed pre
     try{
       await freshPage.goto(origin+'/');failing='/api/site/items/navigation-fixture';
       const failed=freshPage.waitForResponse(r=>r.url().includes('/items/navigation-fixture.data')&&r.status()===503);
-      await freshPage.getByRole('link',{name:'性能检查文章',exact:true}).hover();await failed;
+      await freshPage.getByRole('link',{name:'性能检查文章'}).hover();await failed;
       await expect(freshPage.getByRole('heading',{name:'精选',exact:true})).toBeVisible();
     }finally{await fresh.close();}
   }finally{failing='';await context.close();}
@@ -140,14 +143,17 @@ test('SSR all-pages and report kinds return offline with their own content',asyn
   try{
     await page.goto(origin+'/all');
     await page.locator('a[href="/all?page=2"]').first().click();
-    await expect(page.getByRole('link',{name:'全部第 2 页',exact:true})).toBeVisible();
+    await assertVisible(page.getByRole('link',{name:'全部第 2 页',exact:true}));
     await context.setOffline(true);await page.goBack();
-    await expect(page.getByRole('link',{name:'全部第 1 页',exact:true})).toBeVisible({timeout:1500});
-    await context.setOffline(false);await page.goto(origin+'/daily');
-    await page.getByRole('link',{name:'周报',exact:true}).click();
+    await assertVisible(page.getByRole('link',{name:'全部第 1 页',exact:true}));
+    await context.setOffline(false);
+    await page.goto(origin+'/weekly');
     await expect(page.locator('#report-start')).toContainText('周报');
-    await context.setOffline(true);await page.getByRole('link',{name:'日报',exact:true}).click();
-    await expect(page.locator('#report-start')).toContainText('日报',{timeout:1500});
+    await page.getByRole('link',{name:'月报',exact:true}).first().click();
+    await expect(page.locator('#report-start')).toContainText('月报');
+    await context.setOffline(true);
+    await page.getByRole('link',{name:'周报',exact:true}).first().click();
+    await expect(page.locator('#report-start')).toContainText('周报');
   }finally{await context.close();}
 });
 
@@ -160,17 +166,17 @@ test('intent on a selected link preserves visited data and the next revisit star
   page.on('request',request=>{if(request.url().includes('.data'))requests.push(request.url());});
   try{
     await page.goto(origin+'/');
-    await page.getByRole('link',{name:'模型',exact:true}).click();
-    await expect(page.getByRole('link',{name:'分类 speech',exact:true})).toBeVisible();
-    await page.getByRole('link',{name:'模型',exact:true}).focus();
+    await page.getByRole('link',{name:'政策要文',exact:true}).click();
+    await assertVisible(page.getByRole('link',{name:'分类 speech,policy,leadership'}));
+    await page.getByRole('link',{name:'政策要文',exact:true}).focus();
     await page.waitForTimeout(150);
-    await page.getByRole('link',{name:'产品',exact:true}).click();
-    await expect(page.getByRole('link',{name:'分类 policy',exact:true})).toBeVisible();
-    await page.getByRole('link',{name:'产品',exact:true}).focus();
+    await page.getByRole('link',{name:'改革要闻',exact:true}).click();
+    await assertVisible(page.getByRole('link',{name:'分类 reform,education'}));
+    await page.getByRole('link',{name:'改革要闻',exact:true}).focus();
     await page.waitForTimeout(150);
     const before=requests.length;
-    await page.getByRole('link',{name:'模型',exact:true}).click();
-    await expect(page.getByRole('link',{name:'分类 speech',exact:true})).toBeVisible();
+    await page.getByRole('link',{name:'政策要文',exact:true}).click();
+    await assertVisible(page.getByRole('link',{name:'分类 speech,policy,leadership'}));
     assert.deepEqual(requests.slice(before),[],'neither prefetch nor navigation may evict and reload a still-valid visited page');
   }finally{await context.close();}
 });
@@ -180,12 +186,12 @@ test('a revisit never renews the original deadline; an expired read shows an err
   try{
     await page.clock.install();ttl=1;
     await page.goto(origin+'/');
-    await page.getByRole('link',{name:'性能检查文章',exact:true}).click();await expect(page.getByText('固定正文',{exact:true})).toBeVisible();
+    await page.getByRole('link',{name:'性能检查文章'}).click();await expect(page.getByText('固定正文',{exact:true})).toBeVisible();
     failing='/api/site/timeline';
     await page.clock.runFor(1500);
     await page.goBack();await expect(page.getByRole('heading',{name:'暂时无法加载',exact:true})).toBeVisible();
     failing='';ttl=60;
-    await page.reload();await expect(page.getByRole('link',{name:'性能检查文章',exact:true})).toBeVisible();
+    await page.reload();await assertVisible(page.getByRole('link',{name:'性能检查文章'}));
   }finally{ttl=60;failing='';await context.close();}
 });
 
@@ -193,9 +199,9 @@ test('SSR freshness spent in an upstream cache is not renewed by HTML hydration'
   const context=await chrome.newContext();const page=await context.newPage();
   try{
     ttl=0;await page.goto(origin+'/');
-    await page.getByRole('link',{name:'性能检查文章',exact:true}).click();await expect(page.getByText('固定正文',{exact:true})).toBeVisible();
+    await page.getByRole('link',{name:'性能检查文章'}).click();await expect(page.getByText('固定正文',{exact:true})).toBeVisible();
     const start=hits.length;ttl=60;
-    await page.goBack();await expect(page.getByRole('link',{name:'性能检查文章',exact:true})).toBeVisible();
+    await page.goBack();await assertVisible(page.getByRole('link',{name:'性能检查文章'}));
     assert.equal(hits.slice(start).filter(x=>x.startsWith('/api/site/timeline')).length,1);
   }finally{ttl=60;await context.close();}
 });

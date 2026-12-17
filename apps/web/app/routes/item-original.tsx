@@ -1,7 +1,7 @@
 import type { Route } from "./+types/item-original";
 import type { SiteItemDetail } from "@aihot/contracts/site";
 import { cachedPage, loadOr404 } from "../lib/api.server";
-import { pageReuse } from "../lib/page-reuse";
+import { pageReuse } from "../lib/page-state";
 export { default, handle, headers, meta } from "./item";
 
 export const { clientLoader, shouldRevalidate } = pageReuse<typeof loader>();

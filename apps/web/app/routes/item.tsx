@@ -1,33 +1,35 @@
-import { Suspense, lazy, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { Await, Link, isRouteErrorResponse, useAsyncError, useLoaderData, useLocation, useNavigate, useRevalidator, type ClientLoaderFunctionArgs } from "react-router";
+import { Suspense, lazy, useCallback, useEffect, useRef, useState } from "react";
+import { Await, Link, isRouteErrorResponse, useAsyncError, useLoaderData, useNavigate, useRevalidator, type ClientLoaderFunctionArgs } from "react-router";
 import type { Route } from "./+types/item";
-import { type FeedItemSummary, type GroupInfo, type GroupReport, type GroupReportsResponse, type SiteItemDetail, type TimelineFilters } from "@aihot/contracts/site";
+import { type FeedItemSummary, type SiteItemDetail } from "@aihot/contracts/site";
 import { ITEM_COPY, SITE } from "@aihot/site";
+import { CATEGORY_LABELS } from "@aihot/contracts/taxonomy";
+import { shareFile, titleSimilar } from "@aihot/industry/merge";
 import { cachedPage, loadOr404 } from "../lib/api.server";
-import { pageReuse } from "../lib/page-reuse";
+import { pageReuse } from "../lib/page-state";
 import { articleLd, breadcrumbLd, pageMeta, siteUrl, titled } from "../lib/seo";
 import { fullDateTime, relativeTime } from "../lib/format";
 import { markRead } from "../lib/local-state";
-import { SameEventBadge, ScoreLabel, SelectedBadge, shownScore } from "../components/ui/labels";
-import { TagLink } from "../components/ui/TagLink";
-import { Menu, MenuItem, PillTabs } from "../components/ui/Controls";
-import { ArticleLayout, RailSection } from "../components/ui/Page";
-import { GroupButton, GroupSources, StarButton } from "../features/feed/FeedItem";
-import { StoryFollowups } from "../features/item/ReaderTools";
-import { MediaGallery, QuotedPost } from "../features/item/MediaGallery";
-import { ArticleBody, takePreview } from "../features/item/ArticleBody";
-import { ActionsSheet, ReaderToolbar, type ActionRow } from "../features/item/ReaderTools";
+import { SameEventBadge, SelectedBadge, keepShortBookTitles } from "../components/ui";
+import { TagLink } from "../components/ui";
+import { Menu, MenuItem, PillTabs } from "../components/ui";
+import { ArticleLayout, RailSection } from "../components/ui";
+import { GroupButton, GroupSources, StarButton } from "../features/feed";
+import { StoryFollowups } from "../features/item";
+import { MediaGallery, QuotedPost } from "../features/item";
+import { ArticleBody, takePreview } from "../features/item";
+import { ActionsSheet, ReaderToolbar, type ActionRow } from "../features/item";
 import { OutlineSheet, scrollToAnchor } from "../components/ui/overlays";
-import { IconArrowLeft, IconCopy, IconDownload, IconExternal, IconImage, IconMenu, IconMore, IconShare } from "../components/icons";
-import { BarButton, PhoneBar } from "../components/shell/PhoneBar";
-import { isPhone, type Screen } from "../components/shell/nav";
-import { ContinueCard } from "../features/item/reading/ContinueCard";
-import { LegalNote, OriginalNotice, ReadingDigest, ReadingHead } from "../features/item/reading/ReadingHead";
+import { IconArrowLeft, IconCopy, IconDownload, IconImage, IconMenu, IconMore, IconShare } from "../components/icons";
+import { BarButton, PhoneBar } from "../components/shell";
+import { isPhone, type Screen } from "../components/shell";
+import { ContinueCard } from "../features/item";
+import { LegalNote, OriginalNotice, ReadingDigest, ReadingHead } from "../features/item";
 
 export const handle: Screen = { home: "featured", toolbar: true };
 export { pageHeaders as headers } from "../lib/api.server";
 
-const PosterSheet = lazy(() => import("../features/item/PosterSheet"));
+const PosterSheet = lazy(() => import("../features/poster"));
 
 export async function loader({ params, request }: Route.LoaderArgs) {
   const item = await loadOr404<SiteItemDetail>(`/api/site/items/${encodeURIComponent(params.id)}`, { signal: request.signal });
@@ -155,9 +157,7 @@ function ItemPreview({ preview }: { preview: FeedItemSummary }) {
   const isX = preview.channel === "x" && !!preview.x;
   const shownAt = preview.publishedAt ?? preview.timelineAt;
   return (
-    <div className="mx-auto max-w-[var(--page-max-reading)] pb-8"><PhoneBar back={{ to: preview.selected ? "/" : "/all", label: preview.selected ? "精选" : "全部" }} title={isX ? preview.x!.authorName : preview.title} /><article className="pb-6 pt-3" aria-busy="true"><div className="mb-3 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-[13px] text-ink-3"><span className="font-semibold text-ink-2">{isX ? preview.x!.authorName : preview.source.name}</span>{isX && <span>· @{preview.x!.handle} · X</span>}<span>·</span>{!preview.publishedAt && <span>收录于</span>}<time dateTime={shownAt} className="mono">{fullDateTime(shownAt)}</time>{preview.selected && <span className="ml-1">{preview.sameEvent ? <SameEventBadge /> : <SelectedBadge />}</span>}{shownScore(preview.score) !== null && (
-            <span className="ml-1"><ScoreLabel score={preview.score} /></span>
-          )}</div>{!isX && <h1 data-page-title="" className="text-[26px] font-bold leading-[1.38] tracking-[-0.01em] text-ink">{preview.title}</h1>}{preview.summary && (
+    <div className="mx-auto max-w-[var(--page-max-reading)] pb-8"><PhoneBar back={{ to: preview.selected ? "/" : "/all", label: preview.selected ? "精选" : "全部" }} title={isX ? preview.x!.authorName : preview.title} /><article className="pb-6 pt-3" aria-busy="true"><div className="mb-3 flex flex-wrap items-center gap-x-1.5 gap-y-1 text-[13px] text-ink-3"><span className="font-semibold text-ink-2">{isX ? preview.x!.authorName : preview.source.name}</span>{isX && <span>· @{preview.x!.handle} · X</span>}<span>·</span>{!preview.publishedAt && <span>收录于</span>}<time dateTime={shownAt} className="mono">{fullDateTime(shownAt)}</time>{preview.selected && <span className="ml-1">{preview.sameEvent ? <SameEventBadge /> : <SelectedBadge />}</span>}</div>{!isX && <h1 data-page-title="" className="reading-title">{keepShortBookTitles(preview.title)}</h1>}{preview.summary && (
           <section className={isX ? "mt-4" : "mt-7"}><div className="mb-2 text-[12px] font-semibold text-accent">{isX && preview.summary.replace(/\s+/g, " ").trim() === preview.title ? "原文" : "AI 导读"}</div><p className="text-[18px] leading-[1.7] text-ink">{preview.summary}</p></section>
         )}{preview.reason && (
           <section className="mt-6 border-t border-line pt-4"><div className="mb-1 text-[12px] font-semibold text-ink-3">{ITEM_COPY.reasonLabel}</div><p className="text-[15px] leading-[1.75] text-ink-2">{preview.reason}</p></section>
@@ -234,6 +234,16 @@ function ItemView({ item }: { item: SiteItemDetail }) {
   const originalLabel = isX ? "在 X 查看原推" : "打开原文";
   const fullText = item.reading.mode === "full-text";
   const related = item.relatedStories.filter((s) => s.publicId !== item.story?.publicId);
+  // 主题已经在上面单列，标签里同名的再列一遍会让读者以为是两个东西。
+  const topicNames = new Set(item.topics.map((t) => t.name));
+  const categoryLabel = item.category ? CATEGORY_LABELS[item.category] : null;
+  const railTags = item.tags.filter((t) => t !== "其他" && t !== categoryLabel && !topicNames.has(t));
+  // 推荐位只留不同事件：同文件、同题或高度相似的稿子并成一条，避免同一件事在侧栏重复出现。
+  const distinctRecommendations = item.recommendations.filter((r, i, all) =>
+    !titleSimilar(r.title, item.title) && !shareFile(r.title, item.title)
+    && all.findIndex((x) => x.id === r.id) === i
+    && !all.slice(0, i).some((x) => titleSimilar(x.title, r.title) || shareFile(x.title, r.title)),
+  ).slice(0, 5);
   const back = () => {
     if (window.history.state?.idx > 0) navigate(-1);
     else navigate(item.selected ? "/" : "/all");
@@ -242,7 +252,7 @@ function ItemView({ item }: { item: SiteItemDetail }) {
     <button type="button" onClick={back} className="-ml-1.5 inline-flex h-8 items-center gap-1.5 rounded-full px-1.5 text-[13px] text-ink-3 transition-colors hover:text-ink"><IconArrowLeft size={16} /> 返回</button>
   );
   const moreMenu = (
-    <Menu label="更多操作" trigger={<IconMenu size={17} />}>{(close) => (
+    <Menu label="更多操作" triggerClassName="h-8 gap-1 rounded-control border border-line px-2.5 text-[12.5px] font-medium" trigger={<><IconMenu size={15} /><span>更多</span></>}>{(close) => (
         <><MenuItem icon={<IconShare size={15} />} onSelect={() => { close(); void share(); }}>分享链接</MenuItem><MenuItem icon={<IconImage size={15} />} onSelect={() => { close(); openPoster(); }}>生成分享海报</MenuItem><MenuItem icon={<IconCopy size={15} />} onSelect={() => { close(); void copyLink(); }}>复制链接</MenuItem>{item.markdownAvailable &&
             (inWeChat() ? (
               <MenuItem icon={<IconDownload size={15} />} onSelect={() => { close(); void copyMarkdown(); }}>复制 Markdown</MenuItem>
@@ -261,10 +271,10 @@ function ItemView({ item }: { item: SiteItemDetail }) {
       : []),
   ];
   const actions = (
-    <div className="flex items-center gap-1"><StarButton item={item} size={32} />{moreMenu}</div>
+    <div className="flex items-center gap-2"><StarButton item={item} size={32} label />{moreMenu}</div>
   );
-  const verdict = (item.selected || shownScore(item.score) !== null) && (
-    <div className="flex items-center gap-2">{item.selected && (item.sameEvent ? <SameEventBadge /> : <SelectedBadge />)}<ScoreLabel score={item.score} /></div>
+  const verdict = item.selected && (
+    <div className="flex items-center gap-2">{item.sameEvent ? <SameEventBadge /> : <SelectedBadge />}</div>
   );
   const facts = (
     <RailSection title="来源"><div className="text-[14px] font-semibold leading-snug text-ink">{isX ? item.x!.authorName : item.source.name}</div><div className="mt-1 text-[12.5px] leading-relaxed text-ink-3">{isX ? `@${item.x!.handle} · X` : item.author ?? hostOf(item.links.original)}</div><div className="mt-3 text-[12px] text-ink-4">{timeLabel}</div><time dateTime={shownAt} className="mono mt-0.5 block text-[12.5px] text-ink-2">{fullDateTime(shownAt)}</time><div className="mt-0.5 text-[12px] text-ink-4" suppressHydrationWarning>{relativeTime(shownAt)}</div></RailSection>
@@ -278,19 +288,19 @@ function ItemView({ item }: { item: SiteItemDetail }) {
     <>{item.reason && !summaryOnly ? (
         <RailSection title={ITEM_COPY.reasonLabel}>{verdict && <div className="mb-3">{verdict}</div>}<p className="text-[13.5px] leading-[1.8] text-ink-2">{item.reason}</p></RailSection>
       ) : (
-        verdict && <RailSection title={shownScore(item.score) !== null ? "AI 评分" : undefined}>{verdict}</RailSection>
+        verdict && <RailSection title="判断依据">{verdict}</RailSection>
       )}{item.topics.length > 0 && (
         <RailSection title="主题"><div className="flex flex-wrap gap-1.5">{item.topics.map((t) => (
               <Link viewTransition key={t.slug} to={`/topics/${t.slug}`} className="chip">{t.name}</Link>
             ))}</div></RailSection>
-      )}{item.tags.length > 0 && (
-        <RailSection title="标签"><div className="flex flex-wrap gap-1.5">{item.tags.slice(0, 8).map((t) => (
+      )}{railTags.length > 0 && (
+        <RailSection title="标签"><div className="flex flex-wrap gap-1.5">{railTags.slice(0, 8).map((t) => (
               <TagLink key={t} tag={t} />
             ))}</div></RailSection>
       )}</>
   );
-  const recommendations = item.recommendations.length > 0 && (
-    <RailSection title="同主题推荐"><ul className="space-y-3">{item.recommendations.map((r) => (
+  const recommendations = distinctRecommendations.length > 0 && (
+    <RailSection title="同主题推荐"><ul className="space-y-3">{distinctRecommendations.map((r) => (
           <li key={r.id}><Link viewTransition to={`/items/${r.id}`} className="group block"><div className="line-clamp-2 text-[13px] font-medium leading-snug text-ink-2 transition-colors group-hover:text-accent">{r.title}</div><div className="mt-1 text-[11.5px] text-ink-4">{r.sourceName}</div></Link></li>
         ))}</ul></RailSection>
   );
@@ -355,10 +365,10 @@ function ItemView({ item }: { item: SiteItemDetail }) {
             sourceName={isX ? item.x!.authorName : item.source.name}
             author={item.author}
             publishedAt={item.publishedAt ? fullDateTime(item.publishedAt) : null}
-          />{(item.topics.length > 0 || item.tags.length > 0) && (
+          />{(item.topics.length > 0 || railTags.length > 0) && (
             <div className="mt-4 flex flex-wrap gap-1.5 lg:hidden">{item.topics.map((t) => (
                 <Link viewTransition key={t.slug} to={`/topics/${t.slug}`} className="chip">{t.name}</Link>
-              ))}{item.tags.slice(0, 6).map((t) => (
+              ))}{railTags.slice(0, 6).map((t) => (
                 <TagLink key={t} tag={t} />
               ))}</div>
           )}{item.story && <StoryFollowups story={item.story} currentId={item.id} />}{related.length > 0 && (

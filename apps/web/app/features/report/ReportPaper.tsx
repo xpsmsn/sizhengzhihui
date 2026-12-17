@@ -1,17 +1,16 @@
-import { IntentLink } from "../../components/ui/Page";
+import { IntentLink } from "../../components/ui";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Link, useNavigate } from "react-router";
-import { type ReportCitation, type ReportDetail, type ReportKind, type ReportNavigationEntry, type ReportNavigationResponse } from "@aihot/contracts/site";
-import { REPORTS, SITE, subjectAfter, withSubject } from "@aihot/site";
-import { Badge, Kicker, SourceAvatar } from "../../components/ui/labels";
+import { type ReportCitation, type ReportDetail, type ReportKind, type ReportNavigationEntry } from "@aihot/contracts/site";
+import { SITE, subjectAfter, withSubject } from "@aihot/site";
+import { Badge, Kicker, SourceAvatar } from "../../components/ui";
 import { IconArrowLeft, IconArrowRight, IconArrowUpRight, IconChevronRight } from "../../components/icons";
 import { type OutlineEntry } from "../../components/ui/overlays";
-import { monthDay } from "../../lib/format";
-import { EDITION, KINDS, KIND_LABEL, KIND_PATH, MOTTO, archiveGroups, archiveMark, chipLabel, dateLine, dateMark, headline, metricItems, neighbourLabel, periodGrid, reportPath, shortDay } from "./format";
+import { EDITION, KINDS, KIND_LABEL, KIND_PATH, MOTTO, archiveGroups, archiveMark, chipLabel, dateLine, dateMark, headline, metricItems, neighbourLabel, periodGrid, reportPath, shortDay } from "../report";
 import weekly from "@aihot/site/brand/nameplates/weekly.svg?url&no-inline";
 import monthly from "@aihot/site/brand/nameplates/monthly.svg?url&no-inline";
 import viewBoxes from "@aihot/site/brand/nameplates/index.json";
-import { PillTabs } from "../../components/ui/Controls";
+import { PillTabs } from "../../components/ui";
 
 // One report with a newspaper's structure in the site's own look: a nameplate with its 报眼 (the box
 // beside it for the issue and date), a band of the issue's figures, the front page (the lead, today's
@@ -31,8 +30,8 @@ function Masthead({ report, index, quiet }: { report: ReportDetail; index: Repor
   const mark = dateMark(report.kind, report.key);
   const label = KIND_LABEL[report.kind];
   return (
-    <header className="pt-5 lg:pt-0"><div className="flex items-center justify-between gap-4 text-[12px] text-ink-4"><span className="num">{dateLine(report.kind, report.key)}</span><span className="hidden tracking-[0.3em] @[640px]:inline">{MOTTO[report.kind]}</span><span>{EDITION[report.kind]}</span></div><div className="flex items-stretch justify-between gap-5 py-6 @[880px]:gap-10 @[880px]:py-8"><div className="flex min-w-0 flex-col justify-center"><h1 id="report-start" className="scroll-mt-[calc(var(--bar-h)+1.5rem)]"><span className="sr-only">{before(withSubject(label), label)}{label} · {dateLine(report.kind, report.key)}</span><Nameplate which={report.kind} className="block h-[44px] w-auto @[520px]:h-[58px] @[880px]:h-[74px] @[1040px]:h-[84px]" /></h1><p className="mt-3 text-[12px] tracking-[0.36em] text-ink-4 @[880px]:mt-4 @[880px]:text-[12.5px]">{REPORTS.imprint}</p></div>{/* 报眼: the box beside the nameplate, as a Chinese daily sets it: the issue and the date in the
-            nameplate's dots, and on wider paper the issue calendar beside them. */}<div className="flex shrink-0 items-stretch well rounded-panel"><div className="flex w-[112px] flex-col items-center justify-center px-2 py-3 text-center @[880px]:w-[150px] @[880px]:py-4"><span className="text-[12px] tracking-[0.2em] text-ink-4">第 {report.issueNumber} 期</span><Halftone seed={`${report.kind}-${report.key}-date`} className="num mt-2 whitespace-nowrap text-[44px] font-black leading-[0.95] tracking-[-0.04em] text-ink @[880px]:text-[64px]">{mark.figure}</Halftone><span className="mt-2 text-[12px] text-ink-2">{mark.top}</span><span className="text-[12px] text-ink-4">{mark.bottom}</span></div><IssueDots kind={report.kind} reportKey={report.key} issueNumber={report.issueNumber} index={index} className="hidden w-[176px] border-l border-line px-4 py-4 @[760px]:block @[880px]:w-[196px]" /></div></div>{/* A quiet day has no figures to set and nothing to read through: the masthead just closes. */}{quiet ? (
+    <header className="pt-5 lg:pt-0"><div className="flex items-center justify-between gap-4 text-[12px] text-ink-4"><span className="num">{dateLine(report.kind, report.key)}</span><span className="hidden tracking-[0.3em] @[640px]:inline">{MOTTO[report.kind]}</span><span>{EDITION[report.kind]}</span></div><div className="flex items-stretch justify-between gap-5 py-6 @[880px]:gap-10 @[880px]:py-8"><div className="flex min-w-0 flex-col justify-center"><h1 id="report-start" className="scroll-mt-[calc(var(--bar-h)+1.5rem)]"><span className="sr-only">{before(withSubject(label), label)}{label} · {dateLine(report.kind, report.key)}</span><Nameplate which={report.kind} className="block h-[44px] w-auto @[520px]:h-[58px] @[880px]:h-[74px] @[1040px]:h-[84px]" /></h1></div>{/* 报眼: the box beside the nameplate, as a Chinese daily sets it: the issue and the date in the
+            nameplate's dots, and on wider paper the issue calendar beside them. */}<div className="flex shrink-0 items-stretch well rounded-panel"><div className="flex w-[84px] flex-col items-center justify-center px-1.5 py-2.5 text-center @[520px]:w-[112px] @[520px]:px-2 @[520px]:py-3 @[880px]:w-[150px] @[880px]:py-4"><span className="text-[11px] tracking-[0.2em] text-ink-4 @[520px]:text-[12px]">第 {report.issueNumber} 期</span><Halftone seed={`${report.kind}-${report.key}-date`} className="num mt-2 whitespace-nowrap text-[30px] font-black leading-[0.95] tracking-[-0.04em] text-ink @[520px]:text-[44px] @[880px]:text-[64px]">{mark.figure}</Halftone><span className="mt-1.5 hidden text-[11px] text-ink-2 @[520px]:mt-2 @[520px]:block @[520px]:text-[12px]">{mark.top}</span><span className="hidden text-[11px] text-ink-4 @[520px]:block @[520px]:text-[12px]">{mark.bottom}</span></div><IssueDots kind={report.kind} reportKey={report.key} issueNumber={report.issueNumber} index={index} className="hidden w-[176px] border-l border-line px-4 py-4 @[760px]:block @[880px]:w-[196px]" /></div></div>{/* A quiet day has no figures to set and nothing to read through: the masthead just closes. */}{quiet ? (
         <div aria-hidden="true" className="border-t border-line-strong" />
       ) : (
         <div className="flex flex-wrap items-baseline gap-x-8 gap-y-1.5 border-y border-line-strong py-3">{metricItems(report.metrics).map((m) => (
@@ -52,22 +51,6 @@ function Source({ c, size = 16 }: { c: ReportCitation; size?: number }) {
  */
 function Original({ c, className = "" }: { c: ReportCitation; className?: string }) {
   return <a href={c.sourceUrl} target="_blank" rel="noopener noreferrer" aria-label={`阅读${c.sourceName}原文：${c.title}（新标签页）`} className={`${LINK} text-[12.5px] text-ink-3 ${className}`}>原文 <IconArrowUpRight size={12} /></a>;
-}
-
-/**
- * Under a daily entry: the event's other developments, or other reports of the launch it stands for.
- * Titles only, each to its page; a withdrawn one stays, struck through.
- */
-function Related({ items, className = "" }: { items: ReportCitation[]; className?: string }) {
-  return (
-    <ul className={`space-y-1.5 ${className}`}>{items.slice(0, 4).map((r) => (
-        <li key={keyOf(r)} className="flex gap-2.5 text-[13.5px] leading-[1.65]"><span className="mt-[9px] size-1 shrink-0 rounded-full bg-ink-4" aria-hidden="true" /><span className="min-w-0 [overflow-wrap:anywhere]">{r.available && r.itemId ? (
-              <IntentLink viewTransition to={`/items/${r.itemId}`} className="text-ink-2 transition-colors hover:text-accent">{r.title}</IntentLink>
-            ) : (
-              <span title={WITHDRAWN_NOTE} className="text-ink-4 line-through">{r.title}</span>
-            )}{r.available && <span className="ml-2 text-[12px] text-ink-4">{r.sourceName}</span>}</span></li>
-      ))}</ul>
-  );
 }
 
 function Story({ c, dated, className = "" }: { c: ReportCitation; dated: boolean; className?: string }) {

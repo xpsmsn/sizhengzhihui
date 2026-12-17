@@ -3,7 +3,7 @@ import { SITE } from "@aihot/site";
 import { NavLink, Outlet, useLocation, useNavigation, type ShouldRevalidateFunction } from "react-router";
 import type { Route } from "./+types/layout";
 import { RingMark } from "@aihot/site/brand/Logo.tsx";
-import { NavigationProgress } from "../../components/shell/Chrome";
+import { NavigationProgress } from "../../components/shell";
 import type { AdminMe, AdminNavCounts } from "@aihot/contracts/admin";
 import { Toaster } from "../../features/admin/ui";
 import { adminGet } from "../../lib/api.server";
@@ -62,7 +62,7 @@ export default function AdminLayout({ loaderData }: Route.ComponentProps) {
   const groups = nav();
   const flat = groups.flatMap((g) => g.items);
   return (
-    <div className="flex min-h-dvh bg-bg"><NavigationProgress active={navigation.state === "loading"} /><aside className="sticky top-0 hidden h-dvh w-[216px] shrink-0 flex-col border-r border-line bg-bg-sunk/50 px-3 py-4 lg:flex"><a href="/" className="mb-5 flex items-center gap-2 px-2"><RingMark className="size-6 text-accent" /><span className="text-[15px] font-semibold tracking-tight text-ink">{`${SITE.name} 后台`}</span></a><nav className="scrollbar-thin flex-1 space-y-4 overflow-y-auto">{groups.map((g) => (
+    <div data-admin className="flex min-h-dvh bg-bg"><NavigationProgress active={navigation.state === "loading"} /><aside className="sticky top-0 hidden h-dvh w-[216px] shrink-0 flex-col border-r border-line bg-bg-sunk/50 px-3 py-4 lg:flex"><a href="/" className="mb-5 flex items-center gap-2 px-2"><RingMark className="size-6 text-accent" /><span className="text-[15px] font-semibold tracking-tight text-ink">{`${SITE.name} 后台`}</span></a><nav className="scrollbar-thin flex-1 space-y-4 overflow-y-auto">{groups.map((g) => (
             <div key={g.group}><div className="mb-1 px-3 text-[12px] font-medium tracking-wide text-ink-4">{g.group}</div><div className="space-y-0.5">{g.items.map((i) => (
                   <NavItem key={i.to} to={i.to} label={i.label} count={i.count ? counts[i.count] : undefined} tone={i.tone} />
                 ))}</div></div>

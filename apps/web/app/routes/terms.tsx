@@ -4,7 +4,7 @@ import { edgeTtl } from "../lib/api.server";
 import { pageMeta } from "../lib/seo";
 import { prepareCopy } from "../lib/markdown";
 import { CopyPage, LegalFooterLinks } from "../features/copy/CopyPage";
-import type { Screen } from "../components/shell/nav";
+import type { Screen } from "../components/shell";
 import { webModules } from "../modules";
 
 export const handle: Screen = { tab: "me" };

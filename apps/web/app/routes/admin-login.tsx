@@ -3,7 +3,7 @@ import type { Route } from "./+types/admin-login";
 import { SITE } from "@aihot/site";
 import { apiGet } from "../lib/api.server";
 import { Wordmark } from "@aihot/site/brand/Logo.tsx";
-import { buttonClass } from "../components/ui/Controls";
+import { buttonClass } from "../components/ui";
 
 const ERRORS: Record<string, string> = {
   wrong: "密码不对，再试一次。",

@@ -9,8 +9,8 @@ import { exportBundle, importBundle, removeStar, useStarred, type ImportReport }
 import { fullDateTime } from "../lib/format";
 import { IconBookmark, IconDownload, IconClose } from "../components/icons";
 import { readSnapshot, restoreAnchor, useSaveOnLeave } from "../lib/local-state";
-import { PhoneBar } from "../components/shell/PhoneBar";
-import type { Screen } from "../components/shell/nav";
+import { PhoneBar } from "../components/shell";
+import type { Screen } from "../components/shell";
 import { webModules } from "../modules";
 
 export const handle: Screen = { tab: "me", name: "收藏" };
@@ -87,7 +87,7 @@ export default function StarredPage() {
     );
   const action = "text-[12.5px] text-ink-3 transition-colors hover:text-accent";
   return (
-    <div className="pb-12"><PhoneBar back={{ to: "/more", label: "我的" }} title="收藏" /><header className="flex flex-col gap-2 pb-4 pt-3 sm:flex-row sm:items-start sm:justify-between lg:pt-1"><div><h1 data-page-title="" className="text-[24px] font-semibold leading-[1.3] text-ink">收藏</h1><p className="mt-1.5 text-[13px] text-ink-3">{`本机收藏的 ${SITE.name} 内容，适合稍后阅读和回看。`}</p></div><div className="flex flex-wrap items-center gap-x-4 gap-y-1 sm:pt-1.5">{webModules().flatMap((m) => m.starredImports ?? []).map((i) => (
+    <div className="pb-12"><PhoneBar back={{ to: "/more", label: "我的" }} title="收藏" /><header className="flex flex-col gap-2 pb-4 pt-3 sm:flex-row sm:items-start sm:justify-between lg:pt-1"><div><h1 data-page-title="" className="page-title-sm">收藏</h1><p className="page-deck">{`本机收藏的 ${SITE.name} 内容，适合稍后阅读和回看。`}</p></div><div className="flex flex-wrap items-center gap-x-4 gap-y-1 sm:pt-1.5">{webModules().flatMap((m) => m.starredImports ?? []).map((i) => (
             <button key={i.label} type="button" onClick={() => importFrom(i.run)} className={action}>{i.label}</button>
           ))}<button type="button" onClick={() => fileRef.current?.click()} className={action}>导入文件</button>{mounted && starred.length > 0 && (
             <button type="button" onClick={doExport} className={`${action} inline-flex items-center gap-1`}><IconDownload size={13} /> 导出</button>
@@ -99,7 +99,7 @@ export default function StarredPage() {
             const status = current?.status;
             const unavailable = status === "unavailable";
             return (
-              <li key={s.id} data-card-key={s.id} className={`relative border-b border-line-soft py-4 lg:card lg:px-[18px] lg:py-[15px] ${unavailable ? "opacity-70" : "lg:card-hover"}`}><div className="flex items-center gap-2 text-[12.5px] text-ink-4"><span className="min-w-0 truncate text-ink-3">{current?.sourceName ?? s.sourceName}</span>{s.publishedAt && <span className="num shrink-0">· {fullDateTime(s.publishedAt)}</span>}<span className="ml-auto hidden shrink-0 sm:inline">收藏于 <span className="num">{fullDateTime(s.savedAt)}</span></span><button type="button" aria-label="取消收藏" title="取消收藏" onClick={() => removeStar(s.id)} className="relative z-10 -my-1 ml-auto grid size-7 shrink-0 place-items-center rounded-full text-ink-4 after:absolute after:-inset-2 after:content-[''] transition-colors hover:bg-bg-sunk hover:text-ink sm:ml-0"><IconClose size={14} /></button></div><h2 className="mt-1.5 text-[16px] font-[650] leading-[1.55] text-ink">{unavailable ? (
+              <li key={s.id} data-card-key={s.id} className={`relative border-b border-line-soft py-4 lg:py-[18px] ${unavailable ? "opacity-70" : ""}`}><div className="flex items-center gap-2 text-[12.5px] text-ink-4"><span className="min-w-0 truncate text-ink-3">{current?.sourceName ?? s.sourceName}</span>{s.publishedAt && <span className="num shrink-0">· {fullDateTime(s.publishedAt)}</span>}<span className="ml-auto hidden shrink-0 sm:inline">收藏于 <span className="num">{fullDateTime(s.savedAt)}</span></span><button type="button" aria-label="取消收藏" title="取消收藏" onClick={() => removeStar(s.id)} className="relative z-10 -my-1 ml-auto grid size-7 shrink-0 place-items-center rounded-full text-ink-4 after:absolute after:-inset-2 after:content-[''] transition-colors hover:bg-bg-sunk hover:text-ink sm:ml-0"><IconClose size={14} /></button></div><h2 className="mt-1.5 text-[16.5px] font-semibold leading-[1.6] text-ink">{unavailable ? (
                     s.title
                   ) : (
                     <Link viewTransition to={`/items/${s.id}`} className="transition-colors after:absolute after:inset-0 after:content-[''] hover:text-accent">{s.title}</Link>

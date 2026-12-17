@@ -13,7 +13,7 @@ const BASE = new URL(config.siteUrl);
 const link = (path: string) => `${BASE.origin}${path}`;
 function insightLine(i: { articleId: string; title: string; sourceName: string; score: number; tldr: string; tags: string[]; generatedAt: string }): string {
   const tags = i.tags.length ? `（标签：${i.tags.join("、")}）` : "";
-  return `- [${i.title}](${link(`/insights/${i.articleId}`)}) — ${i.sourceName} · 评分 ${i.score} · ${i.tldr}${tags}`;
+  return `- [${i.title}](${link(`/insights/${i.articleId}`)}) — ${i.sourceName} · ${i.tldr}${tags}`;
 }
 const INSIGHTS_INPUT = z.strictObject({ tag: z.string().min(1).max(24).optional().describe("Optional tag to filter insights (e.g. 辅导员, 就业). Omit for all."), limit: z.number().int().min(1).max(30).default(10).describe("Maximum number of insights, from 1 to 30."), });
 const INSIGHT_INPUT = z.strictObject({ article_id: z.string().min(1).max(128).describe("The insight's article ID (publicId), from get_insights items. Never guess it."), });
@@ -64,7 +64,7 @@ const module: ServerModule = {
             if (!d) return { text: `没有这篇文章的解读；只使用 get_insights 返回的 article_id。`, structured: { error: "not_found" } };
             const lines = [
               `# ${d.title}`,
-              `来源：${d.sourceName} · 评分 ${d.score} · 生成于 ${d.generatedAt}`,
+              `来源：${d.sourceName} · 生成于 ${d.generatedAt}`,
               d.tldr ? `**速览**：${d.tldr}` : "",
               d.background ? `**背景**：${d.background}` : "",
               (d as { keyPoints?: string[] }).keyPoints?.length ? `**要点**：\n${(d as { keyPoints: string[] }).keyPoints.map((k) => `- ${k}`).join("\n")}` : "",

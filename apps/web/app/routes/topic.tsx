@@ -3,16 +3,16 @@ import { Link, redirect, useLoaderData } from "react-router";
 import type { Route } from "./+types/topic";
 import type { TopicPage } from "@aihot/contracts/site";
 import { cachedPage, loadOr404 } from "../lib/api.server";
-import { pageReuse } from "../lib/page-reuse";
+import { pageReuse } from "../lib/page-state";
 import { breadcrumbLd, pageMeta, titled, topicLd } from "../lib/seo";
-import { DayList, Pagination } from "../features/feed/Timeline";
+import { DayList, Pagination } from "../features/feed";
 import { BrandMark } from "../components/icons";
-import { EmptyState } from "../components/ui/Page";
+import { EmptyState } from "../components/ui";
 import { IconArrowLeft } from "../components/icons";
 import { beijingDate } from "@aihot/contracts/time";
 import { monthDay, monthDayTime } from "../lib/format";
-import { PhoneBar } from "../components/shell/PhoneBar";
-import type { Screen } from "../components/shell/nav";
+import { PhoneBar } from "../components/shell";
+import type { Screen } from "../components/shell";
 import type { TopicPagePart } from "../modules";
 import { loadParts } from "../modules";
 
@@ -86,7 +86,7 @@ export default function TopicRoute() {
   const first = (page - 1) * pageSize + 1;
   const last = first + items.length - 1;
   return (
-    <div className="pb-6"><PhoneBar back={{ to: "/topics", label: "全部主题" }} title={topic.name} /><Link to="/topics" className="hidden items-center gap-1.5 py-2 text-[13px] text-ink-3 transition-colors hover:text-accent lg:inline-flex"><IconArrowLeft size={14} /> 返回全部主题</Link><header className="flex flex-wrap items-end justify-between gap-x-6 gap-y-2 pb-5 pt-3 lg:pt-1"><div className="min-w-0 max-w-[760px]"><p className="text-[12px] font-semibold tracking-[0.08em] text-accent">{topic.groupName}</p><h1 data-page-title="" className="mt-1.5 flex items-center gap-3 text-[24px] font-bold leading-[1.3] tracking-[-0.01em] text-ink lg:text-[26px]">{topic.brand && <BrandMark brand={topic.brand} size={34} />}<span>{topic.name}{" "}<span className="whitespace-nowrap font-semibold text-ink-4">最新动态</span></span></h1><p className="mt-1.5 text-pretty text-[13.5px] leading-relaxed text-ink-3">{topic.definition}</p><div className="mt-4 grid grid-cols-3 gap-px overflow-hidden rounded-card bg-line-soft ring-1 ring-line-soft"><div className="bg-surface px-3.5 py-3 lg:px-4"><div className="num text-[20px] font-bold leading-none text-ink lg:text-[22px]">{topic.total.toLocaleString("zh-CN")}</div><div className="mt-1.5 text-[12px] text-ink-4">全部动态</div></div><div className="bg-surface px-3.5 py-3 lg:px-4"><div className="num text-[20px] font-bold leading-none text-ink lg:text-[22px]">{topic.recent.toLocaleString("zh-CN")}</div><div className="mt-1.5 text-[12px] text-ink-4">近 30 天</div></div><div className="bg-surface px-3.5 py-3 lg:px-4"><div className="num text-[20px] font-bold leading-none text-accent lg:text-[22px]">{topic.selectedCount.toLocaleString("zh-CN")}</div><div className="mt-1.5 text-[12px] text-ink-4">精选</div></div></div></div><div className="flex items-center gap-4 text-[12px] text-ink-4">{topic.latest && (
+    <div className="pb-6"><PhoneBar back={{ to: "/topics", label: "全部主题" }} title={topic.name} /><Link to="/topics" className="hidden items-center gap-1.5 py-2 text-[13px] text-ink-3 transition-colors hover:text-accent lg:inline-flex"><IconArrowLeft size={14} /> 返回全部主题</Link><header className="flex flex-wrap items-end justify-between gap-x-6 gap-y-2 pb-5 pt-3 lg:pt-1"><div className="min-w-0 max-w-[760px]"><p className="text-[12px] font-semibold tracking-[0.08em] text-accent">{topic.groupName}</p><h1 data-page-title="" className="page-title-sm mt-1.5 flex items-center gap-3">{topic.brand && <BrandMark brand={topic.brand} size={34} />}<span>{topic.name}{" "}<span className="whitespace-nowrap font-semibold text-ink-4">最新动态</span></span></h1><p className="mt-1.5 text-pretty text-[13.5px] leading-relaxed text-ink-3">{topic.definition}</p><div className="mt-4 grid grid-cols-3 gap-px overflow-hidden rounded-card bg-line-soft ring-1 ring-line-soft"><div className="bg-surface px-3.5 py-3 lg:px-4"><div className="num text-[20px] font-bold leading-none text-ink lg:text-[22px]">{topic.total.toLocaleString("zh-CN")}</div><div className="mt-1.5 text-[12px] text-ink-4">全部动态</div></div><div className="bg-surface px-3.5 py-3 lg:px-4"><div className="num text-[20px] font-bold leading-none text-ink lg:text-[22px]">{topic.recent.toLocaleString("zh-CN")}</div><div className="mt-1.5 text-[12px] text-ink-4">近 30 天</div></div><div className="bg-surface px-3.5 py-3 lg:px-4"><div className="num text-[20px] font-bold leading-none text-accent lg:text-[22px]">{topic.selectedCount.toLocaleString("zh-CN")}</div><div className="mt-1.5 text-[12px] text-ink-4">精选</div></div></div></div><div className="flex items-center gap-4 text-[12px] text-ink-4">{topic.latest && (
             <span><time dateTime={topic.latest.at} className="num">{monthDayTime(topic.latest.at)}</time> 更新</span>
           )}</div></header>{parts.map((p) => (
         <div key={`${p.key}:${topic.slug}`} className="mb-8"><p.Block data={p.data} topic={topic} /></div>

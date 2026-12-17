@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { SITE } from "@aihot/site";
-import { Sheet } from "../../components/ui/overlays";
-import { IconDownload, IconShare } from "../../components/icons";
+import { IconDownload, IconShare } from "../components/icons";
+import { Sheet } from "../components/ui/overlays";
 
 export default function PosterSheet({ id, title, open, onClose }: { id: string; title: string; open: boolean; onClose: () => void }) {
   const src = `/og/posters/${id}.png`;

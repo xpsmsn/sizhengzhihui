@@ -1,8 +1,8 @@
 import type { ReactNode } from "react";
 import { Link } from "react-router";
 import type { CopyDocument, RenderedCopy } from "../../lib/markdown";
-import { ArticleLayout, RailSection } from "../../components/ui/Page";
-import { PhoneBar } from "../../components/shell/PhoneBar";
+import { ArticleLayout, RailSection } from "../../components/ui";
+import { PhoneBar } from "../../components/shell";
 
 /**
  * Legal and policy pages, read like articles: the document on the page in one column, its facts in the
@@ -31,7 +31,7 @@ export function CopyPage({ doc, rendered, eyebrow, footer, aside }: { doc: CopyD
           <div className="space-y-8 2xl:hidden">{info}</div>
           {outline}
         </>
-      } ><article className="pb-14 pt-3 lg:pt-2">{eyebrow && <div className="mb-2.5 text-[12px] font-semibold text-accent">{eyebrow}</div>}<h1 data-page-title="" className="text-[26px] font-bold leading-[1.35] text-ink lg:text-[32px] xl:text-[36px] xl:leading-[1.3]">{doc.title}</h1>{doc.intro && <p className="mt-4 text-[15px] leading-[1.8] text-ink-3 xl:text-[16px]">{doc.intro}</p>}{facts.length > 0 && (
+      } ><article className="pb-14 pt-3 lg:pt-2">{eyebrow && <div className="mb-2.5 text-[12px] font-semibold tracking-[0.2em] text-accent">{eyebrow}</div>}<h1 data-page-title="" className="page-title">{doc.title}</h1>{doc.intro && <p className="page-deck mt-3 text-[14.5px]">{doc.intro}</p>}{facts.length > 0 && (
           <dl className="mt-5 grid grid-cols-1 border-y border-line text-[12.5px] sm:grid-cols-2 lg:hidden">{facts.map((k) => (
               <div key={k} className="flex gap-4 border-b border-line-soft py-2.5 last:border-b-0 sm:[&:nth-last-child(-n+2)]:border-b-0"><dt className="w-16 shrink-0 text-ink-4">{k}</dt><dd className="min-w-0 text-ink-2">{doc.meta[k]}</dd></div>
             ))}</dl>

@@ -1,22 +1,22 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { IntentLink } from "../components/ui/Page";
+import { IntentLink } from "../components/ui";
 import { Link, useLoaderData, useLocation } from "react-router";
 import type { Route } from "./+types/story";
 import type { StoryDetail, StoryReportView } from "@aihot/contracts/site";
 import { SITE } from "@aihot/site";
 import { cachedPage, loadOr404 } from "../lib/api.server";
-import { pageReuse } from "../lib/page-reuse";
+import { pageReuse } from "../lib/page-state";
 import { breadcrumbLd, pageMeta, titled } from "../lib/seo";
 import { beijingDate, beijingTime } from "@aihot/contracts/time";
 import { monthDay, monthDayTime, relativeTime } from "../lib/format";
-import { sessionCache } from "../lib/session-cache";
+import { sessionCache } from "../lib/local-state";
 import { isReload } from "../lib/local-state";
-import { Badge, SelectedBadge } from "../components/ui/labels";
-import { PillTabs } from "../components/ui/Controls";
-import { Select } from "../components/ui/Controls";
+import { Badge, SelectedBadge } from "../components/ui";
+import { PillTabs } from "../components/ui";
+import { Select } from "../components/ui";
 import { IconArrowLeft, IconChevronRight, IconClock, IconDoc, IconUsers } from "../components/icons";
-import { PhoneBar } from "../components/shell/PhoneBar";
-import type { Screen } from "../components/shell/nav";
+import { PhoneBar } from "../components/shell";
+import type { Screen } from "../components/shell";
 
 export const handle: Screen = { home: "hot" };
 export { pageHeaders as headers } from "../lib/api.server";
@@ -156,7 +156,7 @@ export default function StoryPage() {
     goSection("reports");
   };
   return (
-    <div className="mx-auto max-w-[var(--page-max-reading)] pb-10"><PhoneBar back={{ to: "/hot", label: "热点" }} title={story.title} /><nav aria-label="位置" className="hidden items-center gap-2.5 pb-5 pt-4 text-[12px] text-ink-4 lg:flex"><Link to="/hot" className="inline-flex items-center gap-1.5 transition-colors hover:text-ink"><IconArrowLeft size={15} /> 热点榜</Link><span className="h-3 w-px bg-line-strong" aria-hidden="true" /><span>事件详情</span></nav><header className="max-w-[960px] pt-3 lg:pt-0"><div className="flex items-center gap-2 text-[12px] text-ink-4">热点事件<Badge tone={status.tone}>{status.label}</Badge></div><h1 data-page-title="" className="mt-2.5 text-[27px] font-bold leading-[1.5] tracking-[-0.01em] text-ink lg:mt-3 lg:text-[36px] lg:font-[730]">{story.title}</h1><div className="mt-3 flex flex-wrap items-center gap-x-5 gap-y-1 text-[12.5px] text-ink-3"><span className="inline-flex items-center gap-1.5"><IconDoc size={15} className="text-ink-4" /><b className="num font-semibold text-ink">{story.reportCount}</b> 篇报道</span><span className="inline-flex items-center gap-1.5"><IconUsers size={15} className="text-ink-4" /><b className="num font-semibold text-ink">{story.sourceCount}</b> 个报道来源</span>{story.latestAt && (
+    <div className="mx-auto max-w-[var(--page-max-reading)] pb-10"><PhoneBar back={{ to: "/hot", label: "热点" }} title={story.title} /><nav aria-label="位置" className="hidden items-center gap-2.5 pb-5 pt-4 text-[12px] text-ink-4 lg:flex"><Link to="/hot" className="inline-flex items-center gap-1.5 transition-colors hover:text-ink"><IconArrowLeft size={15} /> 热点榜</Link><span className="h-3 w-px bg-line-strong" aria-hidden="true" /><span>事件详情</span></nav><header className="max-w-[960px] pt-3 lg:pt-0"><div className="flex items-center gap-2 text-[12px] text-ink-4">热点事件<Badge tone={status.tone}>{status.label}</Badge></div><h1 data-page-title="" className="mt-2.5 page-title lg:mt-3">{story.title}</h1><div className="mt-3 flex flex-wrap items-center gap-x-5 gap-y-1 text-[12.5px] text-ink-3"><span className="inline-flex items-center gap-1.5"><IconDoc size={15} className="text-ink-4" /><b className="num font-semibold text-ink">{story.reportCount}</b> 篇报道</span><span className="inline-flex items-center gap-1.5"><IconUsers size={15} className="text-ink-4" /><b className="num font-semibold text-ink">{story.sourceCount}</b> 个报道来源</span>{story.latestAt && (
             <span className="inline-flex items-center gap-1.5" suppressHydrationWarning><IconClock size={15} className="text-ink-4" />{relativeTime(story.latestAt)}更新</span>
           )}</div></header><div className="bleed sticky top-[var(--bar-h)] z-20 mt-5 bg-bg/90 py-2 backdrop-blur-md lg:mx-0 lg:px-0"><PillTabs size="sm" layoutId="story-sections" label="事件内容导航" active={activeSection} onSelect={(k) => goSection(k as SectionKey)} items={[
             { key: "overview", label: "事件概览" },
