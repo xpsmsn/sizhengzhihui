@@ -91,7 +91,8 @@ export interface TimelineResponse {
   dayCounts: Record<string, number>;
 }
 export interface PoolResponse {
-  filters: TimelineFilters & { q: string | null; tab: "time" | "relevance" };
+  /** `score` 只在不搜索时使用：全部动态是未筛选的池子，按评分排能先把值得看的顶上来。 */
+  filters: TimelineFilters & { q: string | null; tab: "time" | "relevance" | "score" };
   items: FeedItemSummary[];
   page: number;
   pageCount: number;

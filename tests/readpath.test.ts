@@ -75,6 +75,15 @@ test('relevance ranks all candidates, caps the public total at 2000 and keeps em
   const beyond = await loadPool({ ...filters, q: `${T} bodyonly`, tab: 'relevance', page: 50 }); assert.deepEqual([beyond.total, beyond.items.length, beyond.pageCount], [1052, 0, 27], 'an empty deep page still has the capped total');
   const empty = await loadPool({ ...filters, q: 'absent-needle-xyz', tab: 'relevance', page: 50 }); assert.deepEqual([empty.total, empty.items.length, empty.pageCount], [0, 0, 1]);
 });
+test('score order puts the highest first and only applies to the plain pool', async () => {
+  await sql`UPDATE publications SET score = CASE WHEN article_id = ${id(1)} THEN 92 WHEN article_id = ${id(2)} THEN 74 WHEN article_id = ${id(3)} THEN 41 END
+    WHERE source_id = ${SOURCE} AND article_id IN (${id(1)}, ${id(2)}, ${id(3)})`;
+  const page = await loadPool({ ...filters, tab: 'score' });
+  assert.equal(page.filters.tab, 'score');
+  assert.deepEqual(page.items.slice(0, 3).map((i) => i.id), [id(1), id(2), id(3)], 'highest score first');
+  const searched = await loadPool({ ...filters, q: `${T} needle`, tab: 'score' });
+  assert.equal(searched.filters.tab, 'time', 'a search keeps ranking by relevance or time, never by score');
+});
 test('unfiltered single-term relevance combines direct/body scores and retains one-sided and empty matches', async () => {
   const shared = `fieldboth${tag()}`; const direct = `fielddirect${tag()}`; const body = `fieldbody${tag()}`; await sql`UPDATE pool_search SET direct = direct || ' ' || ${shared} WHERE article_id IN (${id(1)}, ${id(2)})`;
   await sql`UPDATE pool_search SET body = body || ' ' || ${shared} WHERE article_id IN (${id(2)}, ${id(3)})`; await sql`UPDATE pool_search SET direct = direct || ' ' || ${direct}, body = body || ' ' || ${body} WHERE article_id = ${id(4)}`;

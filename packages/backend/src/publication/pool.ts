@@ -80,7 +80,7 @@ async function listedCount(f: TimelineFilters, now: Date): Promise<number> {
 const poolTotal = cachedByKey((f: TimelineFilters) => JSON.stringify([f.channel, f.category, f.tag, f.minScore]), (f) => listedCount(f, new Date()), { freshMs: 30_000, maxStaleMs: 30_000, maxKeys: 200 });
 export interface PoolQuery extends TimelineFilters {
   q?: string | null;
-  tab?: "time" | "relevance";
+  tab?: "time" | "relevance" | "score";
   page?: number;
   now?: Date;
 }
@@ -94,7 +94,8 @@ export function loadPool(query: PoolQuery): Promise<PoolResponse> {
 async function queryPool(query: PoolQuery, now: Date): Promise<PoolResponse> {
   const page = Math.min(Math.max(query.page ?? 1, 1), POOL_MAX_PAGES);
   const q = query.q?.trim() || null;
-  const tab = q && query.tab === "relevance" ? "relevance" : "time";
+  // 搜索时只能按相关度或时间排；不搜索时才允许按评分（全部动态里未过门槛的稿子也在，默认时间序会把它们混进来）。
+  const tab = q && query.tab === "relevance" ? "relevance" : !q && query.tab === "score" ? "score" : "time";
   const terms = q ? searchTerms(q) : [];
   const entityTag = q ? queryEntityTag(q) : null;
   const filters = sql`${channelCondition(query.channel)} ${categoryCondition(query.category)} ${tagCondition(query.tag)} ${scoreCondition(query.minScore)}`;
@@ -104,12 +105,13 @@ async function queryPool(query: PoolQuery, now: Date): Promise<PoolResponse> {
   const like = (col: ReturnType<typeof sql>, t: string) => sql`${col} LIKE ${"%" + t + "%"}`;
   const run = async (db: Db) => {
     if (!q) {
+      const order = tab === "score" ? sql`p.score DESC NULLS LAST, p.timeline_at DESC, p.article_id DESC` : sql`p.timeline_at DESC, p.article_id DESC`;
       const rows = await db<ItemRow[]>`
         WITH page AS (
           SELECT p.article_id FROM publications p WHERE ${listedCondition(now)} ${filters}
-          ORDER BY p.timeline_at DESC, p.article_id DESC LIMIT ${POOL_PAGE_SIZE} OFFSET ${offset})
+          ORDER BY ${order} LIMIT ${POOL_PAGE_SIZE} OFFSET ${offset})
         SELECT ${ITEM_COLUMNS} ${ITEM_FROM} WHERE p.article_id IN (SELECT article_id FROM page)
-        ORDER BY p.timeline_at DESC, p.article_id DESC`;
+        ORDER BY ${order}`;
       return { rows, total: query.now ? await listedCount(query, now) : await poolTotal(query) };
     }
     if (tab === "relevance") {

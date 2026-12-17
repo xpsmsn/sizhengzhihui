@@ -26,11 +26,13 @@ export interface FeedItemProps {
   read?: boolean;
   onOpen?: (id: string) => void;
   showTags?: boolean;
+  /** 全部动态才打开：精选页的条目已过门槛，分数不再提供信息。 */
+  showScore?: boolean;
   at?: string;
   anchorTime?: string | null;
 }
 
-export const FeedItem = memo(function FeedItem({ item, group, filters, read = false, onOpen, showTags = false, at, anchorTime }: FeedItemProps) {
+export const FeedItem = memo(function FeedItem({ item, group, filters, read = false, onOpen, showTags = false, showScore = false, at, anchorTime }: FeedItemProps) {
   const isX = item.channel === "x" && !!item.x;
   const clock = at ? slotClock(at, anchorTime ?? item.publishedTime) : null;
   const multi = !!group && group.reportCount > 1;
@@ -48,6 +50,9 @@ export const FeedItem = memo(function FeedItem({ item, group, filters, read = fa
   return (
     <article className="group relative min-w-0 lg:border-t lg:border-line-soft lg:pb-4 lg:pt-4" data-item-id={item.id}><header className="flex min-h-[22px] items-center gap-1.5 text-[12.5px] leading-[18px] text-ink-4 lg:min-h-[18px] lg:gap-2"><SourceLine item={item} className="text-ink-4" />{/* Read is never colour alone: the word "已读" marks it for everyone (决策 P0-6). */}{read && <span className="shrink-0 rounded-full bg-bg-sunk px-1.5 text-[12px] leading-4 text-read-mark">已读</span>}{at && (clock?.text || clockMark) && (
           <time dateTime={at} title={clockTitle} className="mono shrink-0 text-[12px] lg:hidden">{clock?.text}{clockMark}</time>
+        )}{showScore && item.score !== null && (
+          // 未过门槛的稿子也在这一页，分数是唯一的质量信号；50 分以下再压一档，读起来一眼能跳过。
+          <span className={`num shrink-0 text-[11.5px] leading-none ${item.score < 50 ? "text-ink-4/70" : "text-ink-4"}`} title={`模型推荐分 ${Math.round(item.score)}，仅供参考`}>{Math.round(item.score)}</span>
         )}{item.selected && (
           <span className="hidden lg:inline-flex">{item.sameEvent ? <SameEventBadge /> : <SelectedBadge />}</span>
         )}<span className="ml-auto flex shrink-0 items-center pl-2"><span className="-my-[11px] -mr-3 inline-flex lg:-my-1 lg:mr-0"><StarButton item={item} className="size-11 lg:size-[26px]" /></span></span></header>{isX ? (
@@ -669,7 +674,7 @@ function FeedEnd({ loading, error, hasMore, manual, empty, onMore }: { loading: 
   );
 }
 
-export function DayList({ items, todayCount = null, headerAside }: { items: FeedItemSummary[]; todayCount?: number | null; headerAside?: React.ReactNode }) {
+export function DayList({ items, todayCount = null, headerAside, showScore = false }: { items: FeedItemSummary[]; todayCount?: number | null; headerAside?: React.ReactNode; showScore?: boolean }) {
   const readSet = useReadSet();
   const today = beijingDate(Date.now());
   const days = useMemo(() => {
@@ -685,7 +690,7 @@ export function DayList({ items, todayCount = null, headerAside }: { items: Feed
   return (
     <div>{days.map(({ day, items: list }, i) => (
         <section key={day} aria-label={day}><DayHeader day={day} today={today} count={day === today ? todayCount : null} aside={i === 0 ? headerAside : undefined} /><ol className="lg:pt-1">{list.map((it) => (
-              <TimelineSlot key={it.id} at={it.timelineAt} anchorTime={it.publishedTime}><FeedItem item={it} read={readSet.has(it.id)} onOpen={markRead} showTags at={it.timelineAt} anchorTime={it.publishedTime} /></TimelineSlot>
+              <TimelineSlot key={it.id} at={it.timelineAt} anchorTime={it.publishedTime}><FeedItem item={it} read={readSet.has(it.id)} onOpen={markRead} showTags showScore={showScore} at={it.timelineAt} anchorTime={it.publishedTime} /></TimelineSlot>
             ))}</ol></section>
       ))}</div>
   );

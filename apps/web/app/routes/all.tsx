@@ -26,7 +26,9 @@ const ALL_TITLE = subjectAfter("全部", "动态");
 export async function loader({ request }: Route.LoaderArgs) {
   const url = new URL(request.url);
   const q = url.searchParams.get("q")?.trim().slice(0, 200) || null;
-  const tab = url.searchParams.get("tab") === "relevance" ? "relevance" : null;
+  const tabRaw = url.searchParams.get("tab");
+  // 按评分只在「全部动态」的默认列表里有意义：搜索时排序看的是相关度。
+  const tab = tabRaw === "relevance" ? "relevance" : !q && tabRaw === "score" ? "score" : null;
   const page = Math.min(Math.max(Number.parseInt(url.searchParams.get("page") ?? "1", 10) || 1, 1), 50);
   const data = await loadOr404<PoolResponse>(
     listPath("/api/site/pool", { ...filterParams(readFilters(url.searchParams)), q, tab, page: page > 1 ? page : null }),
@@ -40,7 +42,7 @@ export function meta({ loaderData }: Route.MetaArgs) {
   const f = loaderData?.data.filters;
   const q = f?.q;
   const page = loaderData?.data.page ?? 1;
-  const path = listPath("/all", { ...(f && filterParams(f)), q, tab: f?.tab === "relevance" ? "relevance" : null, page: page > 1 ? page : null });
+  const path = listPath("/all", { ...(f && filterParams(f)), q, tab: f?.tab ?? null, page: page > 1 ? page : null });
   return pageMeta({
     title: q ? `搜索：${q}` : ALL_TITLE,
     description: `${SITE.name} 收录的${subjectAfter("全部", "相关动态")}，可按频道、类别与标签筛选，支持中英文搜索。`,
@@ -69,11 +71,11 @@ export default function AllPage() {
   const busy = navigation.state === "loading" && navigation.location?.pathname === "/all";
   const { channel, category } = filterParams(f);
   const keep = { channel, category };
-  const searchTabHref = (tab: "time" | "relevance") => {
+  const searchTabHref = (tab: "time" | "relevance" | "score") => {
     const sp = new URLSearchParams(params);
     sp.delete("page");
-    if (tab === "relevance") sp.set("tab", "relevance");
-    else sp.delete("tab");
+    if (tab === "time") sp.delete("tab");
+    else sp.set("tab", tab);
     return `/all?${sp}`;
   };
   const title = f.q ? `搜索“${f.q}”` : f.tag ? `#${f.tag}` : null;
@@ -94,9 +96,7 @@ export default function AllPage() {
           } />
       ) : (
         <FeedBar base="/all" category={f.category} channel={f.channel} />
-      )}<ActiveFilters base="/all" category={f.category} channel={f.channel} tag={f.tag} />{/* Desktop, as on 精选: the title, then one filter row with the search field aligned on the right. */}{/* One h1 per viewport: a screen-reader heading on phones, the visible title on desktop. */}<h1 className="sr-only page-title lg:not-sr-only">{title ?? ALL_TITLE}</h1><p className="page-deck hidden lg:block">全部收录的动态，可按分类、时间与关键词筛选。</p><div className="hidden lg:block"><div className="mb-5 mt-4 flex items-center justify-between gap-4"><CategoryTabs base="/all" category={f.category} channel={f.channel} layoutId="all-cat-desk" className="min-w-0" /><SearchField defaultValue={f.q ?? ""} keep={keep} /></div></div>{f.q && (
-        <div className="mb-3 mt-1 flex flex-wrap items-center justify-between gap-2 lg:mt-0"><PillTabs size="xs" layoutId="all-search-sort" label="搜索排序" active={f.tab} items={(["time", "relevance"] as const).map((t) => ({ key: t, label: t === "time" ? "按时间" : "全文相关", to: searchTabHref(t) }))} /><span className="text-[12px] text-ink-4">找到 <span className="num">{data.total >= 2000 ? "2000+" : data.total}</span> 条 · 更新于 <span className="num">{updated}</span></span></div>
-      )}<div className={`transition-opacity duration-200 ${busy ? "opacity-50" : ""}`}>{data.items.length === 0 ? (
+      )}<ActiveFilters base="/all" category={f.category} channel={f.channel} tag={f.tag} />{/* Desktop, as on 精选: the title, then one filter row with the search field aligned on the right. */}{/* One h1 per viewport: a screen-reader heading on phones, the visible title on desktop. */}<h1 className="sr-only page-title lg:not-sr-only">{title ?? ALL_TITLE}</h1><p className="page-deck hidden lg:block">全部收录的动态，可按分类、时间与关键词筛选。</p><div className="hidden lg:block"><div className="mb-5 mt-4 flex items-center justify-between gap-4"><CategoryTabs base="/all" category={f.category} channel={f.channel} layoutId="all-cat-desk" className="min-w-0" /><SearchField defaultValue={f.q ?? ""} keep={keep} /></div></div><div className="mb-3 mt-1 flex flex-wrap items-center justify-between gap-2 lg:mt-0"><PillTabs size="xs" layoutId={f.q ? "all-search-sort" : "all-sort"} label={f.q ? "搜索排序" : "排序"} active={f.tab} items={(f.q ? (["time", "relevance"] as const) : (["time", "score"] as const)).map((t) => ({ key: t, label: t === "time" ? "按时间" : t === "relevance" ? "全文相关" : "按评分", to: searchTabHref(t) }))} />{f.q && <span className="text-[12px] text-ink-4">找到 <span className="num">{data.total >= 2000 ? "2000+" : data.total}</span> 条 · 更新于 <span className="num">{updated}</span></span>}</div><div className={`transition-opacity duration-200 ${busy ? "opacity-50" : ""}`}>{data.items.length === 0 ? (
           <div className="mt-2 lg:card"><EmptyState title="没有找到相关内容" action={
                 f.q && f.tab === "time" ? (
                   <Link to={searchTabHref("relevance")} className="text-[13px] font-medium text-accent hover:underline">
@@ -105,7 +105,7 @@ export default function AllPage() {
                 ) : undefined
               } >{f.q ? "换个说法，或者去掉筛选再试。" : "这个筛选下暂时没有内容。"}</EmptyState></div>
         ) : (
-          <DayList items={data.items} todayCount={f.q ? null : data.todayCount} />
+          <DayList items={data.items} todayCount={f.q ? null : data.todayCount} showScore />
         )}</div><Pagination page={data.page} pageCount={data.pageCount} href={(p) => pageHref(params, p)} />{data.page >= 50 && <p className="mt-4 text-center text-[12px] text-ink-4">最多提供 50 页，更早的内容请使用搜索或主题页。</p>}</div>
   );
 }
